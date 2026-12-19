@@ -3,6 +3,7 @@ import re
 import sys
 import threading
 import tkinter as tk
+import webbrowser
 from datetime import datetime
 from tkinter import messagebox, ttk
 
@@ -16,6 +17,7 @@ password = "goPk0q1TdcHrqIra"
 
 MAX_SQUAD_SIZE = 24
 SCORE_STEP = 100
+APP_VERSION = "1.0.0"
 ROLES = ("owner", "employer", "member")
 TIME_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
 
@@ -107,6 +109,15 @@ def apply_window_icon(win: tk.Misc):
                 pass
 
 
+def parse_version(v: str) -> tuple[int, ...]:
+    """Parse dotted version strings like '1.2.0' for numeric comparison."""
+    parts = []
+    for chunk in str(v).strip().split("."):
+        digits = "".join(ch for ch in chunk if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts)
+
+
 def calc_days_and_pace(score: int, joined_at: str, now: datetime | None = None):
     """Return (days_in_squad, pts_per_day) using a 1-day floor for brand-new joins."""
     ref = now or datetime.now()
@@ -183,7 +194,7 @@ db = DBManager()
 
 
 def init_db():
-    """Ensure players table, role column, and append-only score_logs table exist."""
+    """Ensure players table, role column, append-only score_logs, and app_meta exist."""
     def _run(conn):
         with conn.cursor() as cur:
             cur.execute(
@@ -220,8 +231,46 @@ def init_db():
                 ON score_logs (player_id, recorded_at DESC)
                 """
             )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS app_meta (
+                    id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+                    latest_version VARCHAR(20) NOT NULL DEFAULT '1.0.0',
+                    download_url TEXT NOT NULL DEFAULT '',
+                    notes TEXT NOT NULL DEFAULT '',
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """
+            )
+            cur.execute(
+                """
+                INSERT INTO app_meta (id, latest_version, download_url, notes)
+                VALUES (1, %s, '', 'Initial release')
+                ON CONFLICT (id) DO NOTHING
+                """,
+                (APP_VERSION,),
+            )
 
     db.execute(_run)
+
+
+def fetch_latest_app_meta():
+    """Return (latest_version, download_url, notes) or None if unavailable."""
+    def _run(conn):
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT latest_version, download_url, notes
+                FROM app_meta
+                WHERE id = 1
+                """
+            )
+            return cur.fetchone()
+
+    try:
+        return db.execute(_run)
+    except Exception:
+        return None
 
 
 def validate_player_input(player_name: str, role: str, score_raw: str, joined_at: str):
@@ -722,7 +771,7 @@ class EditPlayerDialog(tk.Toplevel):
 class PlayerTrackerApp:
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.title("Squad Score & Join Tracker")
+        self.root.title(f"Squad Score & Join Tracker  v{APP_VERSION}")
         self.root.geometry("1240x740")
         self.root.minsize(1020, 600)
         self.sort_index = 0
@@ -730,11 +779,13 @@ class PlayerTrackerApp:
         self.current_rows = []
         self._busy = False
         self._action_buttons = []
+        self.update_banner = None
 
         apply_theme(self.root)
         apply_window_icon(self.root)
         self._build_ui()
         self.refresh_player_list()
+        self._check_for_updates_async()
 
     def _build_ui(self):
         canvas = tk.Frame(self.root, bg=BG_APP, padx=18, pady=16)
@@ -749,7 +800,7 @@ class PlayerTrackerApp:
         ttk.Label(left_hdr, text="Squad Score & Join Tracker", style="Title.TLabel").pack(anchor=tk.W)
         ttk.Label(
             left_hdr,
-            text="24-Friend Live Leaderboard  •  Role Hierarchy  •  Append-Only score_logs  •  Smart Kick Check",
+            text=f"v{APP_VERSION}  •  24-Friend Live Leaderboard  •  Append-Only score_logs  •  Smart Kick Check",
             style="Subtitle.TLabel",
         ).pack(anchor=tk.W, pady=(2, 0))
 
@@ -933,6 +984,59 @@ class PlayerTrackerApp:
         self.tree.configure(yscrollcommand=scrollbar.set)
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+
+    def _check_for_updates_async(self):
+        def worker():
+            meta = fetch_latest_app_meta()
+            if not meta:
+                return
+            latest_ver, download_url, notes = meta
+            if parse_version(latest_ver) > parse_version(APP_VERSION):
+                self.root.after(0, lambda: self._show_update_banner(latest_ver, download_url, notes))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_update_banner(self, latest_ver: str, download_url: str, notes: str):
+        if self.update_banner is not None:
+            return
+
+        children = self.root.winfo_children()
+        before_widget = children[0] if children else None
+
+        banner = tk.Frame(
+            self.root,
+            bg="#1e1b4b",
+            highlightbackground="#6366f1",
+            highlightthickness=1,
+            padx=18,
+            pady=9,
+        )
+        if before_widget is not None:
+            banner.pack(side=tk.TOP, fill=tk.X, before=before_widget)
+        else:
+            banner.pack(side=tk.TOP, fill=tk.X)
+        self.update_banner = banner
+
+        msg = f"Update available: v{latest_ver} (you have v{APP_VERSION})"
+        if notes:
+            msg += f" — {notes}"
+
+        tk.Label(
+            banner,
+            text=msg,
+            bg="#1e1b4b",
+            fg="#e0e7ff",
+            font=("Segoe UI", 9, "bold"),
+        ).pack(side=tk.LEFT)
+
+        ttk.Button(banner, text="Dismiss", command=banner.destroy).pack(side=tk.RIGHT, padx=(8, 0))
+        if download_url:
+            ttk.Button(
+                banner,
+                text="Download Update",
+                style="Primary.TButton",
+                command=lambda: webbrowser.open(download_url),
+            ).pack(side=tk.RIGHT)
 
     def _set_busy(self, busy: bool, status_text: str | None = None):
         self._busy = busy
