@@ -1,4 +1,6 @@
+import os
 import re
+import sys
 import threading
 import tkinter as tk
 from datetime import datetime
@@ -84,6 +86,25 @@ SORT_MODES = [
         f"{ROLE_ORDER_SQL}, joined_at DESC, score DESC, id ASC",
     ),
 ]
+
+
+def resource_path(filename: str) -> str:
+    """Resolve asset paths for both dev runs and PyInstaller --onefile builds."""
+    base_dir = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base_dir, filename)
+
+
+def apply_window_icon(win: tk.Misc):
+    """Apply icon.ico to a Tk or Toplevel window if present."""
+    icon_path = resource_path("icon.ico")
+    if os.path.exists(icon_path):
+        try:
+            win.iconbitmap(default=icon_path)
+        except tk.TclError:
+            try:
+                win.iconbitmap(icon_path)
+            except tk.TclError:
+                pass
 
 
 def calc_days_and_pace(score: int, joined_at: str, now: datetime | None = None):
@@ -586,6 +607,7 @@ class ScoreHistoryDialog(tk.Toplevel):
         self.title(f"Score History — {player_name} (#{player_id})")
         self.geometry("540x380")
         self.configure(bg=BG_APP)
+        apply_window_icon(self)
         self.transient(parent)
 
         card = DivCard(self, title=f"Score Logs • {player_name} (#{player_id})", meta="Append-Only UTC", padx=16, pady=14)
@@ -618,6 +640,7 @@ class EditPlayerDialog(tk.Toplevel):
         self.geometry("460x310")
         self.resizable(False, False)
         self.configure(bg=BG_APP)
+        apply_window_icon(self)
         self.transient(parent)
         self.grab_set()
 
@@ -709,6 +732,7 @@ class PlayerTrackerApp:
         self._action_buttons = []
 
         apply_theme(self.root)
+        apply_window_icon(self.root)
         self._build_ui()
         self.refresh_player_list()
 
@@ -810,7 +834,6 @@ class PlayerTrackerApp:
         board_card = DivCard(canvas, title="Leaderboard & Kick Check", meta="Live Squad", padx=20, pady=14)
         board_card.pack(fill=tk.BOTH, expand=True)
 
-        # Filter & Sort Toolbar
         filter_bar = tk.Frame(board_card.body, bg=BG_CARD)
         filter_bar.pack(fill=tk.X, pady=(0, 12))
 
@@ -831,7 +854,6 @@ class PlayerTrackerApp:
         self.count_label = tk.Label(filter_bar, text="Showing 0 player(s)", bg=BG_CARD, fg=FG_SECONDARY, font=("Segoe UI", 9, "bold"))
         self.count_label.pack(side=tk.RIGHT)
 
-        # Action Toolbar
         action_bar = tk.Frame(board_card.body, bg=BG_CARD)
         action_bar.pack(fill=tk.X, pady=(0, 12))
 
@@ -870,7 +892,6 @@ class PlayerTrackerApp:
             kick_btn,
         ]
 
-        # Table Div
         table_div = tk.Frame(
             board_card.body,
             bg=BG_INPUT,

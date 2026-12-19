@@ -4,6 +4,7 @@ AppName=Squad Score & Join Tracker
 AppVersion=1.0
 AppPublisher=Squad Tracker
 SetupIconFile=icon.ico
+UninstallDisplayIcon={app}\SquadTracker.exe
 DefaultDirName={autopf}\SquadTracker
 DefaultGroupName=Squad Tracker
 OutputDir=installer_output
@@ -19,9 +20,9 @@ Name: "desktopicon"; Description: "Create a &Desktop shortcut"; GroupDescription
 Source: "dist\SquadTracker.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Squad Score & Join Tracker"; Filename: "{app}\SquadTracker.exe"
+Name: "{group}\Squad Score & Join Tracker"; Filename: "{app}\SquadTracker.exe"; IconFilename: "{app}\SquadTracker.exe"
 Name: "{group}\Uninstall Squad Tracker"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Squad Score & Join Tracker"; Filename: "{app}\SquadTracker.exe"; Tasks: desktopicon
+Name: "{autodesktop}\Squad Score & Join Tracker"; Filename: "{app}\SquadTracker.exe"; IconFilename: "{app}\SquadTracker.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\SquadTracker.exe"; Description: "Launch Squad Score & Join Tracker"; Flags: nowait postinstall skipifsilent
