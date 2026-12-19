@@ -1,7 +1,7 @@
 [Setup]
 AppId={{8D6B4B74-4E12-4A9E-9A5C-3E8F21B7C901}
 AppName=Squad Score & Join Tracker
-AppVersion=1.0
+AppVersion=1.1
 AppPublisher=Squad Tracker
 SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\SquadTracker.exe
