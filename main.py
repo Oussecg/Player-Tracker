@@ -26,23 +26,26 @@ CASE role
 END ASC
 """.strip()
 
-# Sleek Dark Theme Palette
-BG_APP = "#0b0d13"
-BG_PANEL = "#141824"
-BG_ELEVATED = "#1c2233"
-BG_INPUT = "#10141f"
-BG_ROW_ALT = "#171c2b"
-BG_SELECTED = "#1d4ed8"
-FG_PRIMARY = "#f8fafc"
+# Refined Dark "Web Div" Palette
+BG_APP = "#090b10"
+BG_CARD = "#121622"
+BG_CARD_HEADER = "#161b2a"
+BG_ELEVATED = "#1c2336"
+BG_INPUT = "#0d1019"
+BG_ROW_ALT = "#151a28"
+BG_SELECTED = "#2563eb"
+FG_PRIMARY = "#f1f5f9"
 FG_SECONDARY = "#94a3b8"
 FG_MUTED = "#64748b"
-ACCENT_CYAN = "#22d3ee"
+ACCENT_CYAN = "#38bdf8"
+ACCENT_INDIGO = "#6366f1"
 ACCENT_BLUE = "#3b82f6"
 ACCENT_BLUE_HOVER = "#2563eb"
 SUCCESS = "#10b981"
 WARNING = "#f59e0b"
 DANGER = "#ef4444"
-BORDER = "#262e42"
+BORDER = "#242c40"
+BORDER_SUBTLE = "#1b2233"
 
 SORT_MODES = [
     (
@@ -362,28 +365,22 @@ def apply_theme(root: tk.Tk):
 
     f_base = ("Segoe UI", 10)
     f_bold = ("Segoe UI", 10, "bold")
-    f_title = ("Segoe UI", 16, "bold")
+    f_title = ("Segoe UI", 17, "bold")
     f_sub = ("Segoe UI", 9)
 
     style.configure("App.TFrame", background=BG_APP)
-    style.configure("Panel.TFrame", background=BG_PANEL)
+    style.configure("Card.TFrame", background=BG_CARD)
+    style.configure("CardHeader.TFrame", background=BG_CARD_HEADER)
     style.configure("Elevated.TFrame", background=BG_ELEVATED)
 
-    style.configure("Title.TLabel", background=BG_APP, foreground=FG_PRIMARY, font=f_title)
-    style.configure("Subtitle.TLabel", background=BG_APP, foreground=FG_SECONDARY, font=f_sub)
-    style.configure("PanelLabel.TLabel", background=BG_PANEL, foreground=FG_PRIMARY, font=f_base)
-    style.configure("MutedPanel.TLabel", background=BG_PANEL, foreground=FG_SECONDARY, font=f_sub)
-    style.configure("Online.TLabel", background=BG_ELEVATED, foreground=SUCCESS, font=("Segoe UI", 9, "bold"))
-
-    style.configure(
-        "Card.TLabelframe",
-        background=BG_PANEL,
-        foreground=ACCENT_CYAN,
-        bordercolor=BORDER,
-        relief="solid",
-        borderwidth=1,
-    )
-    style.configure("Card.TLabelframe.Label", background=BG_PANEL, foreground=ACCENT_CYAN, font=f_bold)
+    style.configure("Title.TLabel", background=BG_CARD, foreground=FG_PRIMARY, font=f_title)
+    style.configure("Subtitle.TLabel", background=BG_CARD, foreground=FG_SECONDARY, font=f_sub)
+    style.configure("SectionTitle.TLabel", background=BG_CARD_HEADER, foreground=FG_PRIMARY, font=("Segoe UI", 10, "bold"))
+    style.configure("SectionMeta.TLabel", background=BG_CARD_HEADER, foreground=FG_MUTED, font=("Segoe UI", 8, "bold"))
+    style.configure("FieldLabel.TLabel", background=BG_CARD, foreground=FG_SECONDARY, font=("Segoe UI", 9, "bold"))
+    style.configure("MutedCard.TLabel", background=BG_CARD, foreground=FG_SECONDARY, font=f_sub)
+    style.configure("Online.TLabel", background="#0c261d", foreground="#34d399", font=("Segoe UI", 9, "bold"))
+    style.configure("Syncing.TLabel", background="#13253a", foreground=ACCENT_CYAN, font=("Segoe UI", 9, "bold"))
 
     style.configure(
         "TEntry",
@@ -393,7 +390,7 @@ def apply_theme(root: tk.Tk):
         bordercolor=BORDER,
         lightcolor=BORDER,
         darkcolor=BORDER,
-        padding=(8, 6),
+        padding=(10, 7),
         font=f_base,
     )
     style.map("TEntry", bordercolor=[("focus", ACCENT_CYAN)])
@@ -407,7 +404,7 @@ def apply_theme(root: tk.Tk):
         bordercolor=BORDER,
         lightcolor=BORDER,
         darkcolor=BORDER,
-        padding=(6, 5),
+        padding=(8, 6),
         font=f_base,
     )
     style.map(
@@ -425,10 +422,10 @@ def apply_theme(root: tk.Tk):
         bordercolor=BORDER,
         lightcolor=BG_ELEVATED,
         darkcolor=BG_ELEVATED,
-        padding=(10, 6),
+        padding=(12, 7),
         font=f_base,
     )
-    style.map("TButton", background=[("active", "#263047"), ("pressed", BORDER)])
+    style.map("TButton", background=[("active", "#28334d"), ("pressed", BORDER)])
 
     style.configure(
         "Primary.TButton",
@@ -437,43 +434,43 @@ def apply_theme(root: tk.Tk):
         bordercolor=ACCENT_BLUE,
         lightcolor=ACCENT_BLUE,
         darkcolor=ACCENT_BLUE,
-        padding=(14, 6),
+        padding=(16, 7),
         font=f_bold,
     )
     style.map("Primary.TButton", background=[("active", ACCENT_BLUE_HOVER), ("pressed", ACCENT_BLUE_HOVER)])
 
     style.configure(
         "Sort.TButton",
-        background="#1a293a",
+        background="#162538",
         foreground=ACCENT_CYAN,
-        bordercolor="#264663",
-        lightcolor="#1a293a",
-        darkcolor="#1a293a",
-        padding=(10, 6),
+        bordercolor="#26496b",
+        lightcolor="#162538",
+        darkcolor="#162538",
+        padding=(12, 7),
         font=f_bold,
     )
-    style.map("Sort.TButton", background=[("active", "#22384f"), ("pressed", "#1a293a")])
+    style.map("Sort.TButton", background=[("active", "#1e3550"), ("pressed", "#162538")])
 
     style.configure(
         "Croissant.TButton",
-        background="#3d2810",
+        background="#33200c",
         foreground="#fbbf24",
         bordercolor="#92400e",
-        lightcolor="#3d2810",
-        darkcolor="#3d2810",
-        padding=(11, 6),
+        lightcolor="#33200c",
+        darkcolor="#33200c",
+        padding=(14, 7),
         font=f_bold,
     )
     style.map("Croissant.TButton", background=[("active", "#b45309"), ("pressed", "#92400e")])
 
     style.configure(
         "Danger.TButton",
-        background="#36151c",
-        foreground="#fca5a5",
+        background="#2e1219",
+        foreground="#fda4af",
         bordercolor="#7f1d1d",
-        lightcolor="#36151c",
-        darkcolor="#36151c",
-        padding=(10, 6),
+        lightcolor="#2e1219",
+        darkcolor="#2e1219",
+        padding=(12, 7),
         font=f_base,
     )
     style.map("Danger.TButton", background=[("active", DANGER), ("pressed", DANGER)])
@@ -484,19 +481,19 @@ def apply_theme(root: tk.Tk):
         foreground=FG_PRIMARY,
         fieldbackground=BG_INPUT,
         bordercolor=BORDER,
-        rowheight=32,
+        rowheight=36,
         font=f_base,
     )
     style.configure(
         "Treeview.Heading",
-        background=BG_ELEVATED,
+        background=BG_CARD_HEADER,
         foreground=ACCENT_CYAN,
         bordercolor=BORDER,
         relief="flat",
-        padding=(8, 7),
+        padding=(10, 9),
         font=f_bold,
     )
-    style.map("Treeview.Heading", background=[("active", "#263047")])
+    style.map("Treeview.Heading", background=[("active", "#222b42")])
     style.map("Treeview", background=[("selected", BG_SELECTED)], foreground=[("selected", "#ffffff")])
 
     style.configure(
@@ -508,19 +505,71 @@ def apply_theme(root: tk.Tk):
     )
 
 
-class StatCard(tk.Frame):
-    def __init__(self, parent, title: str, initial_value: str, value_color: str = FG_PRIMARY):
+class DivCard(tk.Frame):
+    """Web-style bordered container ('div') with optional header bar."""
+
+    def __init__(self, parent, title: str | None = None, meta: str | None = None, padx: int = 18, pady: int = 14):
         super().__init__(
             parent,
-            bg=BG_PANEL,
+            bg=BG_CARD,
             highlightbackground=BORDER,
             highlightthickness=1,
-            padx=14,
-            pady=10,
         )
-        tk.Label(self, text=title.upper(), bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 8, "bold")).pack(anchor=tk.W)
-        self.value_label = tk.Label(self, text=initial_value, bg=BG_PANEL, fg=value_color, font=("Segoe UI", 14, "bold"))
-        self.value_label.pack(anchor=tk.W, pady=(2, 0))
+        if title:
+            header = tk.Frame(self, bg=BG_CARD_HEADER, padx=padx, pady=10)
+            header.pack(fill=tk.X)
+            tk.Frame(self, bg=BORDER_SUBTLE, height=1).pack(fill=tk.X)
+            tk.Label(
+                header,
+                text=title,
+                bg=BG_CARD_HEADER,
+                fg=FG_PRIMARY,
+                font=("Segoe UI", 10, "bold"),
+            ).pack(side=tk.LEFT)
+            if meta:
+                tk.Label(
+                    header,
+                    text=meta.upper(),
+                    bg=BG_CARD_HEADER,
+                    fg=ACCENT_CYAN,
+                    font=("Segoe UI", 8, "bold"),
+                ).pack(side=tk.RIGHT)
+
+        self.body = tk.Frame(self, bg=BG_CARD, padx=padx, pady=pady)
+        self.body.pack(fill=tk.BOTH, expand=True)
+
+
+class StatDiv(tk.Frame):
+    """Web-style KPI div card with a colored top accent bar."""
+
+    def __init__(self, parent, title: str, initial_value: str, accent: str = ACCENT_CYAN):
+        super().__init__(
+            parent,
+            bg=BG_CARD,
+            highlightbackground=BORDER,
+            highlightthickness=1,
+        )
+        tk.Frame(self, bg=accent, height=3).pack(fill=tk.X)
+
+        inner = tk.Frame(self, bg=BG_CARD, padx=16, pady=12)
+        inner.pack(fill=tk.BOTH, expand=True)
+
+        tk.Label(
+            inner,
+            text=title.upper(),
+            bg=BG_CARD,
+            fg=FG_MUTED,
+            font=("Segoe UI", 8, "bold"),
+        ).pack(anchor=tk.W)
+
+        self.value_label = tk.Label(
+            inner,
+            text=initial_value,
+            bg=BG_CARD,
+            fg=accent,
+            font=("Segoe UI", 16, "bold"),
+        )
+        self.value_label.pack(anchor=tk.W, pady=(4, 0))
 
     def set_value(self, text: str, color: str | None = None):
         opts = {"text": text}
@@ -535,31 +584,29 @@ class ScoreHistoryDialog(tk.Toplevel):
     def __init__(self, parent: tk.Tk, player_id: int, player_name: str, logs: list):
         super().__init__(parent)
         self.title(f"Score History — {player_name} (#{player_id})")
-        self.geometry("500x340")
+        self.geometry("540x380")
         self.configure(bg=BG_APP)
         self.transient(parent)
 
-        frame = ttk.Frame(self, style="Panel.TFrame", padding=14)
-        frame.pack(fill=tk.BOTH, expand=True, padx=12, pady=12)
+        card = DivCard(self, title=f"Score Logs • {player_name} (#{player_id})", meta="Append-Only UTC", padx=16, pady=14)
+        card.pack(fill=tk.BOTH, expand=True, padx=14, pady=14)
 
-        ttk.Label(frame, text="Append-only score_logs (UTC)", style="MutedPanel.TLabel").pack(anchor=tk.W, pady=(0, 8))
-
-        tree = ttk.Treeview(frame, columns=("id", "score", "delta", "time"), show="headings", height=10)
+        tree = ttk.Treeview(card.body, columns=("id", "score", "delta", "time"), show="headings", height=10)
         tree.heading("id", text="Log #")
         tree.heading("score", text="Score After")
         tree.heading("delta", text="Change")
         tree.heading("time", text="Recorded At (UTC)")
-        tree.column("id", width=70, anchor=tk.CENTER)
-        tree.column("score", width=110, anchor=tk.E)
-        tree.column("delta", width=100, anchor=tk.E)
-        tree.column("time", width=170, anchor=tk.CENTER)
+        tree.column("id", width=75, anchor=tk.CENTER)
+        tree.column("score", width=115, anchor=tk.E)
+        tree.column("delta", width=105, anchor=tk.E)
+        tree.column("time", width=185, anchor=tk.CENTER)
 
         for log_id, score_val, delta_val, ts in logs:
             delta_str = f"+{delta_val}" if delta_val > 0 else str(delta_val)
             tree.insert("", tk.END, values=(log_id, score_val, delta_str, ts))
 
         tree.pack(fill=tk.BOTH, expand=True)
-        ttk.Button(frame, text="Close", command=self.destroy).pack(anchor=tk.E, pady=(10, 0))
+        ttk.Button(card.body, text="Close", command=self.destroy).pack(anchor=tk.E, pady=(12, 0))
 
 
 class EditPlayerDialog(tk.Toplevel):
@@ -568,7 +615,7 @@ class EditPlayerDialog(tk.Toplevel):
     def __init__(self, parent: tk.Tk, player_row: tuple, on_saved):
         super().__init__(parent)
         self.title(f"Edit Player #{player_row[0]}")
-        self.geometry("430x275")
+        self.geometry("460x310")
         self.resizable(False, False)
         self.configure(bg=BG_APP)
         self.transient(parent)
@@ -577,34 +624,34 @@ class EditPlayerDialog(tk.Toplevel):
         self.player_id, current_name, current_role, current_score, current_joined = player_row
         self.on_saved = on_saved
 
-        card = ttk.Frame(self, style="Panel.TFrame", padding=18)
-        card.pack(fill=tk.BOTH, expand=True, padx=12, pady=12)
+        card = DivCard(self, title=f"Edit Player #{self.player_id}", meta="Supabase Sync", padx=18, pady=16)
+        card.pack(fill=tk.BOTH, expand=True, padx=14, pady=14)
 
-        ttk.Label(card, text="Player Name", style="PanelLabel.TLabel").grid(row=0, column=0, sticky=tk.W, pady=6)
+        ttk.Label(card.body, text="Player Name", style="FieldLabel.TLabel").grid(row=0, column=0, sticky=tk.W, pady=8)
         self.name_var = tk.StringVar(value=current_name)
-        name_entry = ttk.Entry(card, textvariable=self.name_var, width=28)
-        name_entry.grid(row=0, column=1, pady=6, padx=(10, 0))
+        name_entry = ttk.Entry(card.body, textvariable=self.name_var, width=30)
+        name_entry.grid(row=0, column=1, pady=8, padx=(12, 0))
         name_entry.focus_set()
 
-        ttk.Label(card, text="Role", style="PanelLabel.TLabel").grid(row=1, column=0, sticky=tk.W, pady=6)
+        ttk.Label(card.body, text="Role", style="FieldLabel.TLabel").grid(row=1, column=0, sticky=tk.W, pady=8)
         self.role_var = tk.StringVar(value=current_role if current_role in ROLES else "member")
-        role_combo = ttk.Combobox(card, textvariable=self.role_var, values=ROLES, state="readonly", width=25)
-        role_combo.grid(row=1, column=1, pady=6, padx=(10, 0))
+        role_combo = ttk.Combobox(card.body, textvariable=self.role_var, values=ROLES, state="readonly", width=27)
+        role_combo.grid(row=1, column=1, pady=8, padx=(12, 0))
 
-        ttk.Label(card, text="Score", style="PanelLabel.TLabel").grid(row=2, column=0, sticky=tk.W, pady=6)
+        ttk.Label(card.body, text="Score", style="FieldLabel.TLabel").grid(row=2, column=0, sticky=tk.W, pady=8)
         self.score_var = tk.StringVar(value=str(current_score))
-        ttk.Entry(card, textvariable=self.score_var, width=28).grid(row=2, column=1, pady=6, padx=(10, 0))
+        ttk.Entry(card.body, textvariable=self.score_var, width=30).grid(row=2, column=1, pady=8, padx=(12, 0))
 
-        ttk.Label(card, text="Joined Time", style="PanelLabel.TLabel").grid(row=3, column=0, sticky=tk.W, pady=6)
+        ttk.Label(card.body, text="Joined Time", style="FieldLabel.TLabel").grid(row=3, column=0, sticky=tk.W, pady=8)
         self.time_var = tk.StringVar(value=current_joined)
-        ttk.Entry(card, textvariable=self.time_var, width=28).grid(row=3, column=1, pady=6, padx=(10, 0))
+        ttk.Entry(card.body, textvariable=self.time_var, width=30).grid(row=3, column=1, pady=8, padx=(12, 0))
 
-        btn_row = ttk.Frame(card, style="Panel.TFrame")
-        btn_row.grid(row=4, column=0, columnspan=2, sticky=tk.E, pady=(16, 0))
+        btn_row = tk.Frame(card.body, bg=BG_CARD)
+        btn_row.grid(row=4, column=0, columnspan=2, sticky=tk.E, pady=(18, 0))
 
         self.save_btn = ttk.Button(btn_row, text="Save Changes", style="Primary.TButton", command=self._save)
         self.save_btn.pack(side=tk.RIGHT)
-        ttk.Button(btn_row, text="Cancel", command=self.destroy).pack(side=tk.RIGHT, padx=(0, 8))
+        ttk.Button(btn_row, text="Cancel", command=self.destroy).pack(side=tk.RIGHT, padx=(0, 10))
 
         self.bind("<Return>", lambda _e: self._save())
         self.bind("<Escape>", lambda _e: self.destroy())
@@ -653,8 +700,8 @@ class PlayerTrackerApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.root.title("Squad Score & Join Tracker")
-        self.root.geometry("1180x700")
-        self.root.minsize(960, 560)
+        self.root.geometry("1240x740")
+        self.root.minsize(1020, 600)
         self.sort_index = 0
         self.all_rows = []
         self.current_rows = []
@@ -666,117 +713,145 @@ class PlayerTrackerApp:
         self.refresh_player_list()
 
     def _build_ui(self):
-        container = ttk.Frame(self.root, style="App.TFrame", padding=16)
-        container.pack(fill=tk.BOTH, expand=True)
+        canvas = tk.Frame(self.root, bg=BG_APP, padx=18, pady=16)
+        canvas.pack(fill=tk.BOTH, expand=True)
 
-        top_bar = ttk.Frame(container, style="App.TFrame")
-        top_bar.pack(fill=tk.X, pady=(0, 12))
+        # --- Header Div ---
+        header_card = DivCard(canvas, padx=20, pady=14)
+        header_card.pack(fill=tk.X, pady=(0, 14))
 
-        title_box = ttk.Frame(top_bar, style="App.TFrame")
-        title_box.pack(side=tk.LEFT)
-        ttk.Label(title_box, text="Squad Score & Join Tracker", style="Title.TLabel").pack(anchor=tk.W)
+        left_hdr = tk.Frame(header_card.body, bg=BG_CARD)
+        left_hdr.pack(side=tk.LEFT)
+        ttk.Label(left_hdr, text="Squad Score & Join Tracker", style="Title.TLabel").pack(anchor=tk.W)
         ttk.Label(
-            title_box,
-            text="24-Friend Live Leaderboard • Append-Only score_logs + 24h Gain + Kick Selector",
+            left_hdr,
+            text="24-Friend Live Leaderboard  •  Role Hierarchy  •  Append-Only score_logs  •  Smart Kick Check",
             style="Subtitle.TLabel",
-        ).pack(anchor=tk.W)
+        ).pack(anchor=tk.W, pady=(2, 0))
 
-        pill = ttk.Frame(top_bar, style="Elevated.TFrame", padding=(12, 6))
-        pill.pack(side=tk.RIGHT)
-        self.conn_label = ttk.Label(pill, text="● CONNECTED", style="Online.TLabel")
+        badge = tk.Frame(
+            header_card.body,
+            bg="#0c261d",
+            highlightbackground="#10b981",
+            highlightthickness=1,
+            padx=14,
+            pady=6,
+        )
+        badge.pack(side=tk.RIGHT)
+        self.conn_label = tk.Label(badge, text="● CONNECTED", bg="#0c261d", fg="#34d399", font=("Segoe UI", 9, "bold"))
         self.conn_label.pack()
 
-        stats_row = ttk.Frame(container, style="App.TFrame")
-        stats_row.pack(fill=tk.X, pady=(0, 12))
-        stats_row.columnconfigure((0, 1, 2, 3), weight=1, uniform="stats")
+        # --- Stats Grid Div ---
+        stats_grid = tk.Frame(canvas, bg=BG_APP)
+        stats_grid.pack(fill=tk.X, pady=(0, 14))
+        stats_grid.columnconfigure((0, 1, 2, 3), weight=1, uniform="stats")
 
-        self.stat_roster = StatCard(stats_row, "Squad Roster", f"0 / {MAX_SQUAD_SIZE}", ACCENT_CYAN)
-        self.stat_roster.grid(row=0, column=0, sticky=tk.EW, padx=(0, 6))
-        self.stat_top = StatCard(stats_row, "Top Score", "—", WARNING)
-        self.stat_top.grid(row=0, column=1, sticky=tk.EW, padx=6)
-        self.stat_avg = StatCard(stats_row, "Average Score", "0", SUCCESS)
-        self.stat_avg.grid(row=0, column=2, sticky=tk.EW, padx=6)
-        self.stat_pace = StatCard(stats_row, "Avg Daily Pace", "0.0 /d", ACCENT_BLUE)
-        self.stat_pace.grid(row=0, column=3, sticky=tk.EW, padx=(6, 0))
+        self.stat_roster = StatDiv(stats_grid, "Squad Roster", f"0 / {MAX_SQUAD_SIZE}", ACCENT_CYAN)
+        self.stat_roster.grid(row=0, column=0, sticky=tk.EW, padx=(0, 10))
 
-        add_card = ttk.LabelFrame(container, text="  Add Player  ", style="Card.TLabelframe", padding=14)
-        add_card.pack(fill=tk.X, pady=(0, 12))
+        self.stat_top = StatDiv(stats_grid, "Top Score", "—", WARNING)
+        self.stat_top.grid(row=0, column=1, sticky=tk.EW, padx=5)
 
-        ttk.Label(add_card, text="Player Name", style="PanelLabel.TLabel").grid(row=0, column=0, sticky=tk.W, pady=4)
-        self.name_entry = ttk.Entry(add_card, width=24)
-        self.name_entry.grid(row=0, column=1, sticky=tk.W, padx=(8, 18), pady=4)
+        self.stat_avg = StatDiv(stats_grid, "Average Score", "0", SUCCESS)
+        self.stat_avg.grid(row=0, column=2, sticky=tk.EW, padx=5)
+
+        self.stat_pace = StatDiv(stats_grid, "Avg Daily Pace", "0.0 /d", ACCENT_INDIGO)
+        self.stat_pace.grid(row=0, column=3, sticky=tk.EW, padx=(10, 0))
+
+        # --- Add Player Div ---
+        add_card = DivCard(canvas, title="Add Player", meta="Instant Log", padx=20, pady=14)
+        add_card.pack(fill=tk.X, pady=(0, 14))
+
+        form_grid = tk.Frame(add_card.body, bg=BG_CARD)
+        form_grid.pack(fill=tk.X)
+
+        ttk.Label(form_grid, text="PLAYER NAME", style="FieldLabel.TLabel").grid(row=0, column=0, sticky=tk.W, pady=(0, 4))
+        self.name_entry = ttk.Entry(form_grid, width=26)
+        self.name_entry.grid(row=1, column=0, sticky=tk.EW, padx=(0, 14))
         self.name_entry.bind("<Return>", lambda _e: self.handle_add_player())
 
-        ttk.Label(add_card, text="Role", style="PanelLabel.TLabel").grid(row=0, column=2, sticky=tk.W, pady=4)
+        ttk.Label(form_grid, text="ROLE", style="FieldLabel.TLabel").grid(row=0, column=1, sticky=tk.W, pady=(0, 4))
         self.role_var = tk.StringVar(value="member")
-        self.role_combo = ttk.Combobox(add_card, textvariable=self.role_var, values=ROLES, state="readonly", width=14)
-        self.role_combo.grid(row=0, column=3, sticky=tk.W, padx=(8, 18), pady=4)
+        self.role_combo = ttk.Combobox(form_grid, textvariable=self.role_var, values=ROLES, state="readonly", width=15)
+        self.role_combo.grid(row=1, column=1, sticky=tk.EW, padx=(0, 14))
 
-        ttk.Label(add_card, text="Score", style="PanelLabel.TLabel").grid(row=0, column=4, sticky=tk.W, pady=4)
-        self.score_entry = ttk.Entry(add_card, width=14)
-        self.score_entry.grid(row=0, column=5, sticky=tk.W, padx=(8, 0), pady=4)
+        ttk.Label(form_grid, text="SCORE", style="FieldLabel.TLabel").grid(row=0, column=2, sticky=tk.W, pady=(0, 4))
+        self.score_entry = ttk.Entry(form_grid, width=15)
+        self.score_entry.grid(row=1, column=2, sticky=tk.EW, padx=(0, 14))
         self.score_entry.bind("<Return>", lambda _e: self.handle_add_player())
 
-        ttk.Label(add_card, text="Joined Time", style="PanelLabel.TLabel").grid(row=1, column=0, sticky=tk.W, pady=6)
-        self.time_entry = ttk.Entry(add_card, width=24)
-        self.time_entry.grid(row=1, column=1, sticky=tk.W, padx=(8, 8), pady=6)
+        ttk.Label(form_grid, text="JOINED TIME", style="FieldLabel.TLabel").grid(row=0, column=3, sticky=tk.W, pady=(0, 4))
+        self.time_entry = ttk.Entry(form_grid, width=22)
+        self.time_entry.grid(row=1, column=3, sticky=tk.EW, padx=(0, 10))
         self.time_entry.insert(0, datetime.now().strftime("%Y-%m-%d %H:%M"))
         self.time_entry.bind("<Return>", lambda _e: self.handle_add_player())
 
-        now_btn = ttk.Button(add_card, text="Use Now", command=self.fill_current_time)
-        now_btn.grid(row=1, column=2, columnspan=2, sticky=tk.W, padx=(8, 0), pady=6)
+        now_btn = ttk.Button(form_grid, text="Use Now", command=self.fill_current_time)
+        now_btn.grid(row=1, column=4, padx=(0, 10))
 
-        add_btn = ttk.Button(add_card, text="+ Save Player", style="Primary.TButton", command=self.handle_add_player)
-        add_btn.grid(row=1, column=4, columnspan=2, sticky=tk.E, pady=6)
+        add_btn = ttk.Button(form_grid, text="+ Save Player", style="Primary.TButton", command=self.handle_add_player)
+        add_btn.grid(row=1, column=5)
 
+        form_grid.columnconfigure(0, weight=2)
+        form_grid.columnconfigure(3, weight=1)
+
+        status_bar = tk.Frame(add_card.body, bg=BG_CARD)
+        status_bar.pack(fill=tk.X, pady=(12, 0))
         self.status_label = tk.Label(
-            add_card,
-            text="Every score change appends a new row to score_logs (never overwrites old history).",
-            bg=BG_PANEL,
+            status_bar,
+            text="Ready  •  Every score update appends a new timestamped row to score_logs.",
+            bg=BG_CARD,
             fg=FG_SECONDARY,
             font=("Segoe UI", 9),
         )
-        self.status_label.grid(row=2, column=0, columnspan=6, sticky=tk.W, pady=(6, 0))
+        self.status_label.pack(side=tk.LEFT)
 
-        board_card = ttk.LabelFrame(container, text="  Leaderboard & Kick Check  ", style="Card.TLabelframe", padding=14)
+        # --- Leaderboard & Kick Check Div ---
+        board_card = DivCard(canvas, title="Leaderboard & Kick Check", meta="Live Squad", padx=20, pady=14)
         board_card.pack(fill=tk.BOTH, expand=True)
 
-        toolbar_top = ttk.Frame(board_card, style="Panel.TFrame")
-        toolbar_top.pack(fill=tk.X, pady=(0, 8))
+        # Filter & Sort Toolbar
+        filter_bar = tk.Frame(board_card.body, bg=BG_CARD)
+        filter_bar.pack(fill=tk.X, pady=(0, 12))
 
-        ttk.Label(toolbar_top, text="Search", style="PanelLabel.TLabel").pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Label(filter_bar, text="SEARCH", style="FieldLabel.TLabel").pack(side=tk.LEFT, padx=(0, 8))
         self.search_var = tk.StringVar()
         self.search_var.trace_add("write", lambda *_args: self._render_rows())
-        ttk.Entry(toolbar_top, textvariable=self.search_var, width=20).pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Entry(filter_bar, textvariable=self.search_var, width=24).pack(side=tk.LEFT, padx=(0, 8))
 
-        clear_btn = ttk.Button(toolbar_top, text="Clear", command=self.clear_search)
-        clear_btn.pack(side=tk.LEFT, padx=(0, 10))
+        clear_btn = ttk.Button(filter_bar, text="Clear", command=self.clear_search)
+        clear_btn.pack(side=tk.LEFT, padx=(0, 8))
 
-        refresh_btn = ttk.Button(toolbar_top, text="Refresh", command=self.refresh_player_list)
-        refresh_btn.pack(side=tk.LEFT, padx=(0, 10))
+        refresh_btn = ttk.Button(filter_bar, text="Refresh", command=self.refresh_player_list)
+        refresh_btn.pack(side=tk.LEFT, padx=(0, 12))
 
-        self.sort_btn = ttk.Button(toolbar_top, text=SORT_MODES[0][1], style="Sort.TButton", command=self.cycle_sort_mode)
+        self.sort_btn = ttk.Button(filter_bar, text=SORT_MODES[0][1], style="Sort.TButton", command=self.cycle_sort_mode)
         self.sort_btn.pack(side=tk.LEFT)
 
-        self.count_label = ttk.Label(toolbar_top, text="Showing 0 player(s)", style="MutedPanel.TLabel")
+        self.count_label = tk.Label(filter_bar, text="Showing 0 player(s)", bg=BG_CARD, fg=FG_SECONDARY, font=("Segoe UI", 9, "bold"))
         self.count_label.pack(side=tk.RIGHT)
 
-        toolbar_actions = ttk.Frame(board_card, style="Panel.TFrame")
-        toolbar_actions.pack(fill=tk.X, pady=(0, 10))
+        # Action Toolbar
+        action_bar = tk.Frame(board_card.body, bg=BG_CARD)
+        action_bar.pack(fill=tk.X, pady=(0, 12))
 
-        plus_btn = ttk.Button(toolbar_actions, text=f"+{SCORE_STEP} Pts", command=lambda: self.adjust_selected_score(SCORE_STEP))
-        plus_btn.pack(side=tk.LEFT, padx=(0, 4))
-        minus_btn = ttk.Button(toolbar_actions, text=f"-{SCORE_STEP} Pts", command=lambda: self.adjust_selected_score(-SCORE_STEP))
-        minus_btn.pack(side=tk.LEFT, padx=(0, 10))
-        edit_btn = ttk.Button(toolbar_actions, text="Edit", command=self.handle_edit_player)
-        edit_btn.pack(side=tk.LEFT, padx=(0, 6))
-        history_btn = ttk.Button(toolbar_actions, text="History", command=self.handle_view_history)
-        history_btn.pack(side=tk.LEFT, padx=(0, 6))
-        delete_btn = ttk.Button(toolbar_actions, text="Delete", style="Danger.TButton", command=self.handle_delete_player)
-        delete_btn.pack(side=tk.LEFT, padx=(0, 12))
+        plus_btn = ttk.Button(action_bar, text=f"+{SCORE_STEP} Pts", command=lambda: self.adjust_selected_score(SCORE_STEP))
+        plus_btn.pack(side=tk.LEFT, padx=(0, 6))
+
+        minus_btn = ttk.Button(action_bar, text=f"-{SCORE_STEP} Pts", command=lambda: self.adjust_selected_score(-SCORE_STEP))
+        minus_btn.pack(side=tk.LEFT, padx=(0, 14))
+
+        edit_btn = ttk.Button(action_bar, text="Edit", command=self.handle_edit_player)
+        edit_btn.pack(side=tk.LEFT, padx=(0, 8))
+
+        history_btn = ttk.Button(action_bar, text="History", command=self.handle_view_history)
+        history_btn.pack(side=tk.LEFT, padx=(0, 8))
+
+        delete_btn = ttk.Button(action_bar, text="Delete", style="Danger.TButton", command=self.handle_delete_player)
+        delete_btn.pack(side=tk.LEFT)
 
         kick_btn = ttk.Button(
-            toolbar_actions,
+            action_bar,
             text="🥐 Croissant (Kick Check)",
             style="Croissant.TButton",
             command=self.handle_croissant_kick,
@@ -795,11 +870,17 @@ class PlayerTrackerApp:
             kick_btn,
         ]
 
-        table_frame = ttk.Frame(board_card, style="Panel.TFrame")
-        table_frame.pack(fill=tk.BOTH, expand=True)
+        # Table Div
+        table_div = tk.Frame(
+            board_card.body,
+            bg=BG_INPUT,
+            highlightbackground=BORDER,
+            highlightthickness=1,
+        )
+        table_div.pack(fill=tk.BOTH, expand=True)
 
         columns = ("rank", "id", "name", "role", "score", "gain_24h", "pts_day", "joined_at")
-        self.tree = ttk.Treeview(table_frame, columns=columns, show="headings", height=10)
+        self.tree = ttk.Treeview(table_div, columns=columns, show="headings", height=11)
         self.tree.heading("rank", text="Rank")
         self.tree.heading("id", text="ID")
         self.tree.heading("name", text="Player Name")
@@ -809,25 +890,25 @@ class PlayerTrackerApp:
         self.tree.heading("pts_day", text="Pts/Day ⇅", command=lambda: self.set_sort_family("pace"))
         self.tree.heading("joined_at", text="Joined At ⇅", command=lambda: self.set_sort_family("joined"))
 
-        self.tree.column("rank", width=65, anchor=tk.CENTER)
-        self.tree.column("id", width=50, anchor=tk.CENTER)
-        self.tree.column("name", width=215, anchor=tk.W)
-        self.tree.column("role", width=105, anchor=tk.CENTER)
-        self.tree.column("score", width=100, anchor=tk.E)
-        self.tree.column("gain_24h", width=95, anchor=tk.E)
-        self.tree.column("pts_day", width=105, anchor=tk.E)
-        self.tree.column("joined_at", width=170, anchor=tk.CENTER)
+        self.tree.column("rank", width=70, anchor=tk.CENTER)
+        self.tree.column("id", width=55, anchor=tk.CENTER)
+        self.tree.column("name", width=230, anchor=tk.W)
+        self.tree.column("role", width=115, anchor=tk.CENTER)
+        self.tree.column("score", width=110, anchor=tk.E)
+        self.tree.column("gain_24h", width=100, anchor=tk.E)
+        self.tree.column("pts_day", width=115, anchor=tk.E)
+        self.tree.column("joined_at", width=180, anchor=tk.CENTER)
 
         self.tree.tag_configure("odd", background=BG_INPUT)
         self.tree.tag_configure("even", background=BG_ROW_ALT)
-        self.tree.tag_configure("role_owner", foreground="#facc15")
-        self.tree.tag_configure("role_employer", foreground="#22d3ee")
+        self.tree.tag_configure("role_owner", foreground="#fbbf24")
+        self.tree.tag_configure("role_employer", foreground=ACCENT_CYAN)
         self.tree.tag_configure("kick_risk", foreground="#f87171")
 
         self.tree.bind("<Double-1>", lambda _e: self.handle_edit_player())
         self.tree.bind("<Delete>", lambda _e: self.handle_delete_player())
 
-        scrollbar = ttk.Scrollbar(table_frame, orient=tk.VERTICAL, command=self.tree.yview)
+        scrollbar = ttk.Scrollbar(table_div, orient=tk.VERTICAL, command=self.tree.yview)
         self.tree.configure(yscrollcommand=scrollbar.set)
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
@@ -839,7 +920,10 @@ class PlayerTrackerApp:
             btn.configure(state=state)
         if status_text:
             self._set_status(status_text, ACCENT_CYAN if busy else FG_SECONDARY)
-        self.conn_label.configure(text="● SYNCING..." if busy else "● CONNECTED")
+        self.conn_label.configure(
+            text="● SYNCING..." if busy else "● CONNECTED",
+            fg=ACCENT_CYAN if busy else "#34d399",
+        )
 
     def _set_status(self, msg: str, color: str = FG_SECONDARY):
         self.status_label.configure(text=msg, fg=color)
@@ -905,7 +989,6 @@ class PlayerTrackerApp:
                 messagebox.showinfo("No Selection", "Select a player row in the leaderboard first.")
             return None
         values = self.tree.item(selection[0], "values")
-        # values: (rank, id, name, role, score, gain_24h, pts_day, joined_at)
         return int(values[1]), str(values[2]), str(values[3]), int(values[4]), str(values[7])
 
     def _update_stats(self, rows: list, now: datetime):
@@ -921,7 +1004,7 @@ class PlayerTrackerApp:
         paces = [calc_days_and_pace(int(r[3]), str(r[4]), now)[1] for r in rows]
         self.stat_top.set_value(f"{max(scores)} pts", WARNING)
         self.stat_avg.set_value(f"{round(sum(scores) / len(scores), 1)} pts", SUCCESS)
-        self.stat_pace.set_value(f"{round(sum(paces) / len(paces), 1)} /d", ACCENT_BLUE)
+        self.stat_pace.set_value(f"{round(sum(paces) / len(paces), 1)} /d", ACCENT_INDIGO)
 
     def handle_add_player(self):
         is_valid, result = validate_player_input(
