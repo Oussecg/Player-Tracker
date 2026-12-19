@@ -1,8 +1,11 @@
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import threading
 import tkinter as tk
+import urllib.request
 import webbrowser
 from datetime import datetime
 from tkinter import messagebox, ttk
@@ -17,7 +20,9 @@ password = "goPk0q1TdcHrqIra"
 
 MAX_SQUAD_SIZE = 24
 SCORE_STEP = 100
-APP_VERSION = "1.1.0"
+MIN_KICK_TENURE_DAYS = 1.0
+APP_VERSION = "1.1.1"
+DEFAULT_DOWNLOAD_URL = "https://github.com/Oussecg/Player-Tracker/tree/master/installer_output"
 ROLES = ("owner", "employer", "member")
 TIME_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
 
@@ -232,11 +237,11 @@ def init_db():
                 """
             )
             cur.execute(
-                """
+                f"""
                 CREATE TABLE IF NOT EXISTS app_meta (
                     id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
                     latest_version VARCHAR(20) NOT NULL DEFAULT '1.0.0',
-                    download_url TEXT NOT NULL DEFAULT '',
+                    download_url TEXT NOT NULL DEFAULT '{DEFAULT_DOWNLOAD_URL}',
                     notes TEXT NOT NULL DEFAULT '',
                     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 )
@@ -245,10 +250,10 @@ def init_db():
             cur.execute(
                 """
                 INSERT INTO app_meta (id, latest_version, download_url, notes)
-                VALUES (1, %s, '', 'Initial release')
+                VALUES (1, %s, %s, 'Initial release')
                 ON CONFLICT (id) DO NOTHING
                 """,
-                (APP_VERSION,),
+                (APP_VERSION, DEFAULT_DOWNLOAD_URL),
             )
 
     db.execute(_run)
@@ -1021,22 +1026,101 @@ class PlayerTrackerApp:
         if notes:
             msg += f" — {notes}"
 
-        tk.Label(
+        status_lbl = tk.Label(
             banner,
             text=msg,
             bg="#1e1b4b",
             fg="#e0e7ff",
             font=("Segoe UI", 9, "bold"),
-        ).pack(side=tk.LEFT)
+        )
+        status_lbl.pack(side=tk.LEFT)
 
         ttk.Button(banner, text="Dismiss", command=banner.destroy).pack(side=tk.RIGHT, padx=(8, 0))
-        if download_url:
-            ttk.Button(
-                banner,
-                text="Download Update",
-                style="Primary.TButton",
-                command=lambda: webbrowser.open(download_url),
-            ).pack(side=tk.RIGHT)
+        target_url = (download_url or DEFAULT_DOWNLOAD_URL).strip()
+        if target_url:
+            update_btn = ttk.Button(banner, text="Update Now", style="Primary.TButton")
+            update_btn.configure(
+                command=lambda: self._start_self_update(latest_ver, target_url, status_lbl, update_btn)
+            )
+            update_btn.pack(side=tk.RIGHT)
+
+    def _start_self_update(
+        self,
+        latest_ver: str,
+        download_url: str,
+        status_lbl: tk.Label,
+        update_btn: ttk.Button,
+    ):
+        if not getattr(sys, "frozen", False):
+            messagebox.showinfo(
+                "Dev Mode",
+                "Self-replace only runs from a packaged SquadTracker.exe build.",
+            )
+            return
+
+        if "/tree/" in download_url and not download_url.lower().endswith(".exe"):
+            webbrowser.open(download_url)
+            status_lbl.configure(text="Opened GitHub folder in browser (set a direct .exe URL for auto-stream).")
+            return
+
+        update_btn.configure(state=tk.DISABLED, text="Downloading...")
+        current_exe = os.path.abspath(sys.executable)
+        staging_exe = os.path.join(tempfile.gettempdir(), f"SquadTracker_v{latest_ver}.exe")
+        updater_bat = os.path.join(tempfile.gettempdir(), "squadtracker_apply_update.bat")
+        pid = os.getpid()
+
+        def worker():
+            try:
+                req = urllib.request.Request(download_url, headers={"User-Agent": "SquadTracker-Updater"})
+                with urllib.request.urlopen(req, timeout=30) as resp, open(staging_exe, "wb") as out:
+                    total = int(resp.headers.get("Content-Length") or 0)
+                    downloaded = 0
+                    while True:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                        downloaded += len(chunk)
+                        if total > 0:
+                            pct = int(downloaded * 100 / total)
+                            self.root.after(0, lambda p=pct: status_lbl.configure(text=f"Downloading v{latest_ver}... {p}%"))
+
+                script = f"""@echo off
+setlocal
+:waitloop
+tasklist /FI "PID eq {pid}" 2>NUL | find "{pid}" >NUL
+if not errorlevel 1 (
+    timeout /t 1 /nobreak >NUL
+    goto waitloop
+)
+copy /Y "{staging_exe}" "{current_exe}" >NUL
+start "" "{current_exe}"
+del "{staging_exe}" >NUL 2>&1
+del "%~f0" >NUL 2>&1
+"""
+                with open(updater_bat, "w", encoding="utf-8") as f:
+                    f.write(script)
+
+                creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(
+                    subprocess, "DETACHED_PROCESS", 0
+                )
+                subprocess.Popen(["cmd.exe", "/c", updater_bat], creationflags=creation_flags, close_fds=True)
+
+                def finish_and_exit():
+                    db.close()
+                    self.root.destroy()
+
+                self.root.after(0, finish_and_exit)
+            except Exception as exc:
+                self.root.after(
+                    0,
+                    lambda: (
+                        update_btn.configure(state=tk.NORMAL, text="Update Now"),
+                        status_lbl.configure(text=f"Update failed: {exc}"),
+                    ),
+                )
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _set_busy(self, busy: bool, status_text: str | None = None):
         self._busy = busy
@@ -1226,9 +1310,21 @@ class PlayerTrackerApp:
         self._run_async("Deleting player...", db_op, on_done, "Failed to delete player.")
 
     @staticmethod
-    def _pick_kick_candidate(rows: list, now: datetime):
-        """Prefer non-owners; pick lowest 24h gain, then lowest Pts/Day, then lowest Score."""
-        eligible = [r for r in rows if str(r[2]).lower() != "owner"] or rows
+    def _has_min_tenure(joined_at: str, now: datetime, min_days: float = MIN_KICK_TENURE_DAYS) -> bool:
+        try:
+            joined_dt = datetime.strptime(str(joined_at).strip(), "%Y-%m-%d %H:%M")
+            return (now - joined_dt).total_seconds() >= min_days * 86400.0
+        except ValueError:
+            return True
+
+    @classmethod
+    def _pick_kick_candidate(cls, rows: list, now: datetime, min_days: float = MIN_KICK_TENURE_DAYS):
+        """Prefer non-owners with >= 1 day tenure; pick lowest 24h gain, pace, and score."""
+        tenure_ok = [r for r in rows if cls._has_min_tenure(r[4], now, min_days)]
+        if not tenure_ok:
+            return None
+
+        eligible = [r for r in tenure_ok if str(r[2]).lower() != "owner"] or tenure_ok
 
         def kick_key(r):
             score = int(r[3])
@@ -1255,6 +1351,13 @@ class PlayerTrackerApp:
 
         now = datetime.now()
         kick_candidate = self._pick_kick_candidate(rows_pool, now)
+        if kick_candidate is None:
+            messagebox.showinfo(
+                "Croissant Kick Check",
+                "No eligible kick candidates yet — everyone has been in the squad less than 24 hours.",
+            )
+            return
+
         cand_id, cand_name, cand_role, cand_score, cand_joined = kick_candidate[:5]
         cand_gain = int(kick_candidate[5]) if len(kick_candidate) > 5 and kick_candidate[5] is not None else 0
         cand_days, cand_pace = calc_days_and_pace(int(cand_score), str(cand_joined), now)
@@ -1286,7 +1389,7 @@ class PlayerTrackerApp:
                     return
         else:
             summary = (
-                f"Lowest Kick Candidate (Non-Owner → Lowest 24h Δ → Lowest Pts/Day):\n"
+                f"Lowest Kick Candidate (Tenure ≥ 1d → Non-Owner → Lowest 24h Δ → Lowest Pts/Day):\n"
                 f"• {cand_name} (#{cand_id}) [{cand_role}] — 24h Δ: {cand_gain:+d} | "
                 f"{cand_pace:.1f} pts/day ({cand_score} pts over {cand_days:.1f}d)\n\n"
                 f"🥐 Kick '{cand_name}' [{cand_role}] from the squad?"
@@ -1341,9 +1444,8 @@ class PlayerTrackerApp:
 
         self.current_rows = rows
 
-        lowest_id = None
-        if len(rows) > 1:
-            lowest_id = self._pick_kick_candidate(rows, now)[0]
+        candidate = self._pick_kick_candidate(rows, now) if len(rows) > 1 else None
+        lowest_id = candidate[0] if candidate is not None else None
 
         for idx, row in enumerate(rows, start=1):
             player_id, player_name, player_role, player_score, joined_at = row[:5]
