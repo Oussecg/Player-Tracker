@@ -21,7 +21,7 @@ password = "goPk0q1TdcHrqIra"
 MAX_SQUAD_SIZE = 24
 SCORE_STEP = 100
 MIN_KICK_TENURE_DAYS = 1.0
-APP_VERSION = "1.1.2"
+APP_VERSION = "1.2"
 DEFAULT_DOWNLOAD_URL = "https://github.com/Oussecg/Player-Tracker/tree/master/installer_output"
 ROLES = ("owner", "employer", "member")
 TIME_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
@@ -83,14 +83,14 @@ SORT_MODES = [
         "score ASC, joined_at ASC, id ASC",
     ),
     (
-        "joined_asc",
-        "Order: Role → Join Date (Oldest → Newest)",
-        f"{ROLE_ORDER_SQL}, joined_at ASC, score DESC, id ASC",
+        "gain_24h_desc",
+        "Order: 24h Pts (High → Low)",
+        "score DESC, joined_at ASC, id ASC",
     ),
     (
-        "joined_desc",
-        "Order: Role → Join Date (Newest → Oldest)",
-        f"{ROLE_ORDER_SQL}, joined_at DESC, score DESC, id ASC",
+        "gain_24h_asc",
+        "Order: 24h Pts (Low → High)",
+        "score DESC, joined_at ASC, id ASC",
     ),
 ]
 
@@ -433,6 +433,25 @@ def fetch_score_logs(player_id: int, limit: int = 30):
     return db.execute(_run)
 
 
+def fetch_score_evolution(player_id: int, limit: int = 100):
+    """Fetch chronological score_logs for plotting points evolution."""
+    def _run(conn):
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, score, delta, to_char(recorded_at AT TIME ZONE 'UTC', 'MM-DD HH24:MI')
+                FROM score_logs
+                WHERE player_id = %s
+                ORDER BY recorded_at ASC, id ASC
+                LIMIT %s
+                """,
+                (player_id, limit),
+            )
+            return cur.fetchall()
+
+    return db.execute(_run)
+
+
 def apply_theme(root: tk.Tk):
     root.configure(bg=BG_APP)
     style = ttk.Style(root)
@@ -686,6 +705,137 @@ class ScoreHistoryDialog(tk.Toplevel):
         ttk.Button(card.body, text="Close", command=self.destroy).pack(anchor=tk.E, pady=(12, 0))
 
 
+class PlayerStatsDialog(tk.Toplevel):
+    """Shows a player's squad contribution and points evolution chart from score_logs."""
+
+    def __init__(self, parent: tk.Tk, player_row: tuple, squad_total_score: int, logs: list):
+        super().__init__(parent)
+        player_id, player_name, player_role, current_score, joined_at = player_row
+        self.title(f"Stats — {player_name} (#{player_id})")
+        self.geometry("760x520")
+        self.minsize(640, 440)
+        self.configure(bg=BG_APP)
+        apply_window_icon(self)
+        self.transient(parent)
+
+        contribution_pct = (current_score / squad_total_score * 100.0) if squad_total_score > 0 else 0.0
+        deltas = [int(r[2]) for r in logs]
+        net_delta = sum(deltas) if deltas else 0
+        peak_score = max([int(r[1]) for r in logs] + [current_score])
+
+        outer = tk.Frame(self, bg=BG_APP, padx=14, pady=14)
+        outer.pack(fill=tk.BOTH, expand=True)
+
+        kpi_row = tk.Frame(outer, bg=BG_APP)
+        kpi_row.pack(fill=tk.X, pady=(0, 12))
+        kpi_row.columnconfigure((0, 1, 2, 3), weight=1, uniform="pstats")
+
+        StatDiv(kpi_row, "Current Score", f"{current_score} pts", ACCENT_CYAN).grid(row=0, column=0, sticky=tk.EW, padx=(0, 8))
+        StatDiv(kpi_row, "Squad Share", f"{contribution_pct:.1f}%", SUCCESS).grid(row=0, column=1, sticky=tk.EW, padx=4)
+        StatDiv(kpi_row, "Logged Net Δ", f"{net_delta:+d}", WARNING if net_delta < 0 else ACCENT_INDIGO).grid(row=0, column=2, sticky=tk.EW, padx=4)
+        StatDiv(kpi_row, "Peak Logged", f"{peak_score} pts", ACCENT_BLUE).grid(row=0, column=3, sticky=tk.EW, padx=(8, 0))
+
+        card = DivCard(
+            outer,
+            title=f"Points Evolution • {player_name} [{player_role}]",
+            meta=f"Joined {joined_at} • {len(logs)} logs",
+            padx=16,
+            pady=12,
+        )
+        card.pack(fill=tk.BOTH, expand=True)
+
+        self.canvas = tk.Canvas(
+            card.body,
+            bg=BG_INPUT,
+            highlightbackground=BORDER,
+            highlightthickness=1,
+            height=260,
+        )
+        self.canvas.pack(fill=tk.BOTH, expand=True)
+
+        self.points_meta = []
+        self.tooltip = tk.Label(
+            card.body,
+            text="Hover a point on the chart to inspect exact score, delta, and UTC time.",
+            bg=BG_CARD,
+            fg=FG_SECONDARY,
+            font=("Segoe UI", 9),
+        )
+        self.tooltip.pack(anchor=tk.W, pady=(10, 0))
+
+        ttk.Button(card.body, text="Close", command=self.destroy).pack(anchor=tk.E, pady=(6, 0))
+
+        self.logs = logs
+        self.current_score = current_score
+        self.canvas.bind("<Configure>", lambda _e: self._draw_chart())
+        self.canvas.bind("<Motion>", self._on_hover)
+        self.after(50, self._draw_chart)
+
+    def _draw_chart(self):
+        self.canvas.delete("all")
+        self.points_meta.clear()
+
+        w = max(self.canvas.winfo_width(), 300)
+        h = max(self.canvas.winfo_height(), 180)
+        pad_l, pad_r, pad_t, pad_b = 58, 24, 22, 36
+        plot_w = max(w - pad_l - pad_r, 10)
+        plot_h = max(h - pad_t - pad_b, 10)
+
+        series = [(int(r[1]), int(r[2]), str(r[3])) for r in self.logs]
+        if not series:
+            series = [(self.current_score, 0, "NOW")]
+
+        scores = [s[0] for s in series]
+        min_s = min(scores)
+        max_s = max(scores)
+        if min_s == max_s:
+            min_s = max(0, min_s - 50)
+            max_s = max_s + 50
+        span = max_s - min_s
+
+        for i in range(5):
+            frac = i / 4
+            y = pad_t + plot_h * (1 - frac)
+            val = int(round(min_s + span * frac))
+            self.canvas.create_line(pad_l, y, w - pad_r, y, fill=BORDER_SUBTLE, dash=(3, 3))
+            self.canvas.create_text(pad_l - 8, y, text=str(val), anchor=tk.E, fill=FG_MUTED, font=("Segoe UI", 8))
+
+        coords = []
+        count = len(series)
+        for idx, (sc, delta, ts) in enumerate(series):
+            x = pad_l + (plot_w * idx / (count - 1) if count > 1 else plot_w / 2)
+            y = pad_t + plot_h * (1 - (sc - min_s) / span)
+            coords.append((x, y, sc, delta, ts))
+
+        if len(coords) >= 2:
+            poly = [pad_l, pad_t + plot_h]
+            for x, y, *_ in coords:
+                poly.extend([x, y])
+            poly.extend([coords[-1][0], pad_t + plot_h])
+            self.canvas.create_polygon(poly, fill="#13294b", outline="")
+
+            line_pts = []
+            for x, y, *_ in coords:
+                line_pts.extend([x, y])
+            self.canvas.create_line(line_pts, fill=ACCENT_CYAN, width=2.5, smooth=False)
+
+        for idx, (x, y, sc, delta, ts) in enumerate(coords):
+            dot_color = SUCCESS if delta > 0 else (DANGER if delta < 0 else ACCENT_CYAN)
+            r = 4.5
+            self.canvas.create_oval(x - r, y - r, x + r, y + r, fill=dot_color, outline=BG_INPUT, width=1.5)
+            self.points_meta.append((x, y, sc, delta, ts))
+
+            if count <= 8 or idx in (0, count - 1) or idx % max(1, count // 6) == 0:
+                self.canvas.create_text(x, h - 14, text=ts, fill=FG_MUTED, font=("Segoe UI", 8))
+
+    def _on_hover(self, event):
+        for x, y, sc, delta, ts in self.points_meta:
+            if (event.x - x) ** 2 + (event.y - y) ** 2 <= 100:
+                delta_str = f"{delta:+d}" if delta else "0"
+                self.tooltip.configure(text=f"UTC {ts}  •  Score: {sc} pts  •  Change: {delta_str}", fg=FG_PRIMARY)
+                return
+
+
 class EditPlayerDialog(tk.Toplevel):
     """Modal dark dialog for editing a selected player."""
 
@@ -935,6 +1085,9 @@ class PlayerTrackerApp:
         history_btn = ttk.Button(action_bar, text="History", command=self.handle_view_history)
         history_btn.pack(side=tk.LEFT, padx=(0, 8))
 
+        stats_btn = ttk.Button(action_bar, text="Stats", command=self.handle_view_stats)
+        stats_btn.pack(side=tk.LEFT, padx=(0, 8))
+
         delete_btn = ttk.Button(action_bar, text="Delete", style="Danger.TButton", command=self.handle_delete_player)
         delete_btn.pack(side=tk.LEFT)
 
@@ -954,6 +1107,7 @@ class PlayerTrackerApp:
             minus_btn,
             edit_btn,
             history_btn,
+            stats_btn,
             delete_btn,
             kick_btn,
         ]
@@ -973,9 +1127,9 @@ class PlayerTrackerApp:
         self.tree.heading("name", text="Player Name")
         self.tree.heading("role", text="Role")
         self.tree.heading("score", text="Score ⇅", command=lambda: self.set_sort_family("points"))
-        self.tree.heading("gain_24h", text="24h Δ")
+        self.tree.heading("gain_24h", text="24h Δ ⇅", command=lambda: self.set_sort_family("gain_24h"))
         self.tree.heading("pts_day", text="Pts/Day ⇅", command=lambda: self.set_sort_family("pace"))
-        self.tree.heading("joined_at", text="Joined At ⇅", command=lambda: self.set_sort_family("joined"))
+        self.tree.heading("joined_at", text="Joined At ⇅", command=lambda: self.set_sort_family("gain_24h"))
 
         self.tree.column("rank", width=70, anchor=tk.CENTER)
         self.tree.column("id", width=55, anchor=tk.CENTER)
@@ -1174,7 +1328,7 @@ del "%~f0" >NUL 2>&1
     def cycle_sort_mode(self):
         self.sort_index = (self.sort_index + 1) % len(SORT_MODES)
         self._apply_sort_button_label()
-        if SORT_MODES[self.sort_index][0] in ("pace_asc", "pace_desc"):
+        if SORT_MODES[self.sort_index][0] in ("pace_asc", "pace_desc", "gain_24h_desc", "gain_24h_asc"):
             self._render_rows()
         else:
             self.refresh_player_list()
@@ -1190,9 +1344,9 @@ del "%~f0" >NUL 2>&1
             self._apply_sort_button_label()
             self._render_rows()
         else:
-            self.sort_index = 6 if current_key == "joined_asc" else 5
+            self.sort_index = 6 if current_key == "gain_24h_desc" else 5
             self._apply_sort_button_label()
-            self.refresh_player_list()
+            self._render_rows()
 
     def fill_current_time(self):
         self.time_entry.delete(0, tk.END)
@@ -1298,6 +1452,21 @@ del "%~f0" >NUL 2>&1
             ScoreHistoryDialog(self.root, player_id, player_name, logs)
 
         self._run_async("Loading history...", db_op, on_done, "Failed to load score logs.")
+
+    def handle_view_stats(self):
+        row = self._get_selected_player()
+        if row is None:
+            return
+        player_id, _, _, _, _ = row
+        squad_total = sum(int(r[3]) for r in (self.all_rows or self.current_rows))
+
+        def db_op():
+            return fetch_score_evolution(player_id)
+
+        def on_done(logs):
+            PlayerStatsDialog(self.root, row, squad_total, logs)
+
+        self._run_async("Loading player stats...", db_op, on_done, "Failed to load player stats.")
 
     def handle_delete_player(self):
         row = self._get_selected_player()
@@ -1456,6 +1625,24 @@ del "%~f0" >NUL 2>&1
             rows = sorted(rows, key=lambda r: (calc_days_and_pace(int(r[3]), str(r[4]), now)[1], int(r[3])))
         elif sort_key == "pace_desc":
             rows = sorted(rows, key=lambda r: (-calc_days_and_pace(int(r[3]), str(r[4]), now)[1], -int(r[3])))
+        elif sort_key == "gain_24h_desc":
+            rows = sorted(
+                rows,
+                key=lambda r: (
+                    -(int(r[5]) if len(r) > 5 and r[5] is not None else 0),
+                    -int(r[3]),
+                    str(r[1]).lower(),
+                ),
+            )
+        elif sort_key == "gain_24h_asc":
+            rows = sorted(
+                rows,
+                key=lambda r: (
+                    int(r[5]) if len(r) > 5 and r[5] is not None else 0,
+                    int(r[3]),
+                    str(r[1]).lower(),
+                ),
+            )
 
         for item in self.tree.get_children():
             self.tree.delete(item)
