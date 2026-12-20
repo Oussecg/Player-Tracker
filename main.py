@@ -21,9 +21,10 @@ password = "goPk0q1TdcHrqIra"
 MAX_SQUAD_SIZE = 24
 SCORE_STEP = 100
 MIN_KICK_TENURE_DAYS = 1.0
-APP_VERSION = "1.2"
+APP_VERSION = "1.3"
 DEFAULT_DOWNLOAD_URL = "https://github.com/Oussecg/Player-Tracker/tree/master/installer_output"
 ROLES = ("owner", "employer", "member")
+EXCLUDED_KICK_ROLES = {"owner", "co-owner", "officer", "admin", "employer"}
 TIME_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
 
 ROLE_ORDER_SQL = """
@@ -124,7 +125,7 @@ def parse_version(v: str) -> tuple[int, ...]:
 
 
 def calc_days_and_pace(score: int, joined_at: str, now: datetime | None = None):
-    """Return (days_in_squad, pts_per_day) using a 1-day floor for brand-new joins."""
+    """Return (days_in_squad, score / days_in_squad) using a 1-day floor for brand-new joins."""
     ref = now or datetime.now()
     try:
         joined_dt = datetime.strptime(joined_at.strip(), "%Y-%m-%d %H:%M")
@@ -1496,20 +1497,24 @@ del "%~f0" >NUL 2>&1
         except ValueError:
             return True
 
+    @staticmethod
+    def _is_excluded_kick_role(role: str | None) -> bool:
+        return (role or "").strip().lower() in EXCLUDED_KICK_ROLES
+
     @classmethod
     def _pick_kick_candidate(cls, rows: list, now: datetime, min_days: float = MIN_KICK_TENURE_DAYS):
-        """Prefer non-owners with >= 1 day tenure; pick lowest 24h gain, pace, and score."""
-        tenure_ok = [r for r in rows if cls._has_min_tenure(r[4], now, min_days)]
-        if not tenure_ok:
+        """Exclude owners/officers/staff; require >= 1d tenure; pick lowest (score / days), then score."""
+        eligible = [
+            r for r in rows
+            if not cls._is_excluded_kick_role(r[2]) and cls._has_min_tenure(r[4], now, min_days)
+        ]
+        if not eligible:
             return None
-
-        eligible = [r for r in tenure_ok if str(r[2]).lower() != "owner"] or tenure_ok
 
         def kick_key(r):
             score = int(r[3])
-            gain_24h = int(r[5]) if len(r) > 5 and r[5] is not None else 0
             _, pace = calc_days_and_pace(score, str(r[4]), now)
-            return (gain_24h, pace, score)
+            return (pace, score)
 
         return min(eligible, key=kick_key)
 
@@ -1535,7 +1540,7 @@ del "%~f0" >NUL 2>&1
         if kick_candidate is None:
             messagebox.showinfo(
                 "Croissant Kick Check",
-                "No eligible kick candidates yet — everyone has been in the squad less than 24 hours.",
+                "No eligible kick candidates — owners/officers are excluded, or everyone has < 24h tenure.",
             )
             return
 
@@ -1554,7 +1559,7 @@ del "%~f0" >NUL 2>&1
             kick_selected = messagebox.askyesno(
                 "🥐 Croissant Kick Check",
                 f"Lowest Kick Candidate (highlighted in red):\n"
-                f"• {cand_name} (#{cand_id}) [{cand_role}] — 24h Δ: {cand_gain:+d} | {cand_pace:.1f} pts/day\n\n"
+                f"• {cand_name} (#{cand_id}) [{cand_role}] — {cand_pace:.1f} pts/day (24h Δ: {cand_gain:+d})\n\n"
                 f"You also have '{sel_name}' [{sel_role}] ({sel_pace:.1f} pts/day) selected.\n\n"
                 f"Click YES to kick '{sel_name}' instead, or NO to review kicking '{cand_name}'.",
             )
@@ -1570,9 +1575,9 @@ del "%~f0" >NUL 2>&1
                     return
         else:
             summary = (
-                f"Lowest Kick Candidate (Tenure ≥ 1d → Non-Owner → Lowest 24h Δ → Lowest Pts/Day):\n"
-                f"• {cand_name} (#{cand_id}) [{cand_role}] — 24h Δ: {cand_gain:+d} | "
-                f"{cand_pace:.1f} pts/day ({cand_score} pts over {cand_days:.1f}d)\n\n"
+                f"Lowest Kick Candidate (Tenure ≥ 1d → Staff/Officers Excluded → Lowest Score/Days):\n"
+                f"• {cand_name} (#{cand_id}) [{cand_role}] — {cand_pace:.1f} pts/day "
+                f"({cand_score} pts / {cand_days:.1f}d | 24h Δ: {cand_gain:+d})\n\n"
                 f"🥐 Kick '{cand_name}' [{cand_role}] from the squad?"
             )
             if not messagebox.askyesno("🥐 Croissant Kick Check", summary):
