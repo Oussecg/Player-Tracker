@@ -1,3 +1,4 @@
+import json
 import os
 import re
 from pathlib import Path
@@ -47,11 +48,73 @@ intents = discord.Intents.default()
 intents.members = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 
+# Fallback cache in case DB table writes aren't available yet: channel_id -> list[message_id]
+_LAST_LEADERBOARD_MESSAGES: dict[int, list[int]] = {}
+
 
 def get_db_connection():
     if not DATABASE_URL:
         raise RuntimeError("DATABASE_URL is not set.")
     return psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=10)
+
+
+def ensure_leaderboard_state_table():
+    sql = """
+    CREATE TABLE IF NOT EXISTS bot_leaderboard_state (
+        channel_id BIGINT PRIMARY KEY,
+        message_ids_json TEXT NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    """
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql)
+        conn.commit()
+
+
+def load_saved_leaderboard_messages(channel_id: int) -> list[int]:
+    ids = list(_LAST_LEADERBOARD_MESSAGES.get(channel_id, []))
+    try:
+        ensure_leaderboard_state_table()
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT message_ids_json FROM bot_leaderboard_state WHERE channel_id = %s;",
+                    (channel_id,),
+                )
+                row = cur.fetchone()
+        if row and row.get("message_ids_json"):
+            parsed = json.loads(row["message_ids_json"])
+            if isinstance(parsed, list):
+                db_ids = [int(x) for x in parsed if str(x).isdigit()]
+                merged = list(dict.fromkeys(ids + db_ids))
+                _LAST_LEADERBOARD_MESSAGES[channel_id] = merged
+                return merged
+    except Exception as exc:
+        print(f"Leaderboard state read failed: {exc}")
+    return ids
+
+
+def save_leaderboard_messages(channel_id: int, message_ids: list[int]):
+    clean_ids = [int(x) for x in message_ids]
+    _LAST_LEADERBOARD_MESSAGES[channel_id] = clean_ids
+    try:
+        ensure_leaderboard_state_table()
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO bot_leaderboard_state (channel_id, message_ids_json, updated_at)
+                    VALUES (%s, %s, NOW())
+                    ON CONFLICT (channel_id) DO UPDATE
+                    SET message_ids_json = EXCLUDED.message_ids_json,
+                        updated_at = NOW();
+                    """,
+                    (channel_id, json.dumps(clean_ids)),
+                )
+            conn.commit()
+    except Exception as exc:
+        print(f"Leaderboard state save failed: {exc}")
 
 
 def parse_joined_at(value) -> datetime | None:
@@ -288,6 +351,30 @@ def build_leaderboard_embeds(roster: list[dict], title: str, color: discord.Colo
     return embeds
 
 
+async def delete_previous_leaderboard_messages(channel: discord.TextChannel):
+    old_ids = load_saved_leaderboard_messages(channel.id)
+    for msg_id in old_ids:
+        try:
+            msg = channel.get_partial_message(msg_id)
+            await msg.delete()
+        except discord.NotFound:
+            pass
+        except discord.Forbidden:
+            print(f"Missing permission to delete previous leaderboard message {msg_id} in #{channel.name}.")
+        except Exception as exc:
+            print(f"Failed to delete previous leaderboard message {msg_id}: {exc}")
+    save_leaderboard_messages(channel.id, [])
+
+
+async def publish_leaderboard_to_channel(channel: discord.TextChannel, embeds: list[discord.Embed]):
+    await delete_previous_leaderboard_messages(channel)
+    sent_ids: list[int] = []
+    for i in range(0, len(embeds), 10):
+        msg = await channel.send(embeds=embeds[i:i + 10])
+        sent_ids.append(msg.id)
+    save_leaderboard_messages(channel.id, sent_ids)
+
+
 def build_stats_embed(match: dict) -> discord.Embed:
     joined_dt = match["joined_at"]
     joined_str = joined_dt.strftime("%Y-%m-%d %H:%M") if isinstance(joined_dt, datetime) else "N/A"
@@ -389,8 +476,7 @@ async def post_daily_leaderboard():
     if not roster:
         return
     embeds = build_leaderboard_embeds(roster, title="Top Score", color=discord.Color.blurple())
-    for i in range(0, len(embeds), 10):
-        await channel.send(embeds=embeds[i:i + 10])
+    await publish_leaderboard_to_channel(channel, embeds)
 
 
 @tasks.loop(hours=24)
@@ -477,9 +563,8 @@ async def leaderboard(interaction: discord.Interaction, sort_by: str = "score"):
         await interaction.followup.send("Leaderboard channel not found.", ephemeral=True)
         return
 
-    for i in range(0, len(embeds), 10):
-        await target.send(embeds=embeds[i:i + 10])
-    await interaction.followup.send(f"Posted leaderboard in {target.mention}.", ephemeral=True)
+    await publish_leaderboard_to_channel(target, embeds)
+    await interaction.followup.send(f"Updated leaderboard in {target.mention}.", ephemeral=True)
 
 
 @bot.tree.command(name="stats-setup", description="Post the self-stats button panel in the my-stats channel")
