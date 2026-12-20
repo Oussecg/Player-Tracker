@@ -67,7 +67,7 @@ def parse_joined_at(value) -> datetime | None:
 def compute_pace_per_day(score: int, joined_at: datetime | None) -> float:
     if not joined_at:
         return 0.0
-    days = max((datetime.now(timezone.utc) - joined_at).total_seconds() / 86400.0, 1.0 / 24.0)
+    days = max((datetime.now(timezone.utc) - joined_at).total_seconds() / 86400.0, 1.0)
     return round(score / days, 1)
 
 
@@ -133,7 +133,7 @@ def pick_kick_candidate(roster):
     ]
     if not eligible:
         return None
-    eligible.sort(key=lambda r: (r["delta_24h"], r["pace"], r["score"]))
+    eligible.sort(key=lambda r: (r["pace"], r["score"]))
     return eligible[0]
 
 
