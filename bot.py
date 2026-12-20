@@ -26,9 +26,23 @@ def load_token() -> str | None:
     return None
 
 
+def _env_channel_id(*names: str) -> int:
+    for name in names:
+        raw = os.getenv(name, "").strip()
+        if raw.isdigit():
+            val = int(raw)
+            if val > 0:
+                return val
+    return 0
+
+
 TOKEN = load_token()
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
-KICKCHECK_CHANNEL_ID = int(os.getenv("KICKCHECK_CHANNEL_ID", "0") or "0")
+
+# Backward-compatible with KICKCHECK_CHANNEL_ID
+WARN_TRACKER_CHANNEL_ID = _env_channel_id("WARN_TRACKER_CHANNEL_ID", "KICKCHECK_CHANNEL_ID")
+LEADERBOARD_CHANNEL_ID = _env_channel_id("LEADERBOARD_CHANNEL_ID")
+MY_STATS_CHANNEL_ID = _env_channel_id("MY_STATS_CHANNEL_ID")
 
 intents = discord.Intents.default()
 intents.members = True
@@ -148,13 +162,11 @@ def find_guild_member_for_player(guild: discord.Guild | None, player_name: str) 
     if not target:
         return None
 
-    # 1. Exact normalized match
     for member in guild.members:
         candidates = (member.name, member.global_name or "", member.display_name)
         if any(_normalize_handle(c) == target for c in candidates):
             return member
 
-    # 2. Substring match (handles Bloxlink nicknames like "the_fierking( the_fierking)")
     if len(target) >= 3:
         for member in guild.members:
             if target in _normalize_handle(member.display_name) or target in _normalize_handle(member.name):
@@ -163,106 +175,61 @@ def find_guild_member_for_player(guild: discord.Guild | None, player_name: str) 
     return None
 
 
-def build_kickcheck_embed(candidate, total_players: int) -> discord.Embed:
-    embed = discord.Embed(
-        title="Automated 24h Kick Check (Members Only)",
-        color=discord.Color.orange(),
-        timestamp=datetime.now(timezone.utc),
-    )
-    if not candidate:
-        embed.description = f"Checked **{total_players}** members — no eligible kick candidates right now."
-        return embed
+def find_player_for_member(roster: list[dict], member: discord.abc.User) -> dict | None:
+    candidates = [
+        getattr(member, "display_name", ""),
+        getattr(member, "global_name", "") or "",
+        getattr(member, "name", ""),
+    ]
+    # Extract Bloxlink/parenthetical handles if present, e.g. "Nick (roblox_user)"
+    expanded = []
+    for c in candidates:
+        if not c:
+            continue
+        expanded.append(c)
+        expanded.extend(re.findall(r"\(([^)]+)\)", c))
 
-    embed.description = (
-        f"Lowest-activity eligible member (staff excluded, tenure >= 1d):\n"
-        f"**{candidate['name']}** (`#{candidate['rank']}` • ID `{candidate['id']}` • `{candidate['role']}`)"
-    )
-    embed.add_field(name="Score", value=f"{candidate['score']:,}", inline=True)
-    embed.add_field(name="Top Score Today", value=f"{candidate['delta_24h']:+}", inline=True)
-    embed.add_field(name="Top Score / Day", value=f"{candidate['pace']}/d", inline=True)
-    return embed
+    norm_targets = {_normalize_handle(x) for x in expanded if len(_normalize_handle(x)) >= 2}
+    if not norm_targets:
+        return None
 
+    for r in roster:
+        p_norm = _normalize_handle(r["name"])
+        if p_norm in norm_targets:
+            return r
 
-@tasks.loop(hours=24)
-async def daily_kick_check():
-    if KICKCHECK_CHANNEL_ID == 0:
-        print("KICKCHECK_CHANNEL_ID is 0; skipping kick check post.")
-        return
+    for r in roster:
+        p_norm = _normalize_handle(r["name"])
+        if len(p_norm) >= 3 and any(p_norm in t or t in p_norm for t in norm_targets):
+            return r
 
-    channel = bot.get_channel(KICKCHECK_CHANNEL_ID)
-    if channel is None:
-        try:
-            channel = await bot.fetch_channel(KICKCHECK_CHANNEL_ID)
-        except Exception as exc:
-            print(f"Kickcheck channel fetch failed: {exc}")
-            return
-
-    try:
-        roster = fetch_roster_with_24h_delta(include_staff=False)
-        candidate = pick_kick_candidate(roster)
-        embed = build_kickcheck_embed(candidate, len(roster))
-        await channel.send(embed=embed)
-    except Exception as exc:
-        print(f"Daily kickcheck failed: {exc}")
+    return None
 
 
-@daily_kick_check.before_loop
-async def before_daily_kick_check():
-    await bot.wait_until_ready()
+async def resolve_feature_channel(
+    channel_id: int,
+    fallback_names: tuple[str, ...],
+    guild: discord.Guild | None = None,
+) -> discord.TextChannel | None:
+    if channel_id > 0:
+        ch = bot.get_channel(channel_id)
+        if ch is None:
+            try:
+                ch = await bot.fetch_channel(channel_id)
+            except Exception:
+                ch = None
+        if isinstance(ch, discord.TextChannel):
+            return ch
 
-
-@bot.event
-async def on_ready():
-    print(f"Logged in as {bot.user} (ID: {bot.user.id})")
-    try:
-        synced = await bot.tree.sync()
-        print(f"Synced {len(synced)} slash command(s)")
-    except Exception as exc:
-        print(f"Slash sync failed: {exc}")
-
-    if not daily_kick_check.is_running():
-        daily_kick_check.start()
-
-
-@bot.tree.command(name="leaderboard", description="Show all squad players in the race (including honor & officers)")
-@app_commands.choices(sort_by=[
-    app_commands.Choice(name="Top Score", value="score"),
-    app_commands.Choice(name="Top Score Today", value="delta"),
-    app_commands.Choice(name="Top Score / Day", value="pace"),
-])
-async def leaderboard(interaction: discord.Interaction, sort_by: str = "score"):
-    await interaction.response.defer()
-    try:
-        roster = fetch_roster_with_24h_delta(include_staff=True)
-    except Exception as exc:
-        await interaction.followup.send(f"DB error: `{exc}`")
-        return
-
-    if not roster:
-        await interaction.followup.send("No players found in `players`.")
-        return
-
-    if sort_by == "delta":
-        roster.sort(key=lambda r: (r["delta_24h"], r["score"]), reverse=True)
-        label = "Top Score Today"
-        color = discord.Color.teal()
-    elif sort_by == "pace":
-        roster.sort(key=lambda r: (r["pace"], r["score"]), reverse=True)
-        label = "Top Score / Day"
-        color = discord.Color.gold()
-    else:
-        roster.sort(key=lambda r: (r["score"], r["id"]), reverse=True)
-        label = "Top Score"
-        color = discord.Color.blurple()
-
-    for idx, r in enumerate(roster, start=1):
-        r["rank"] = idx
-
-    embeds = build_leaderboard_embeds(roster, title=label, color=color)
-
-    for i in range(0, len(embeds), 10):
-        batch = embeds[i:i + 10]
-        await interaction.followup.send(embeds=batch)
+    guilds = [guild] if guild is not None else list(bot.guilds)
+    wanted = {n.lower() for n in fallback_names}
+    for g in guilds:
+        if g is None:
+            continue
+        for ch in g.text_channels:
+            if ch.name.lower() in wanted:
+                return ch
+    return None
 
 
 def rank_badge(rank: int) -> str:
@@ -323,20 +290,7 @@ def build_leaderboard_embeds(roster: list[dict], title: str, color: discord.Colo
     return embeds
 
 
-@bot.tree.command(name="stats", description="Show stats for a squad player")
-async def stats(interaction: discord.Interaction, player_name: str):
-    await interaction.response.defer()
-    try:
-        roster = fetch_roster_with_24h_delta(include_staff=True)
-    except Exception as exc:
-        await interaction.followup.send(f"DB error: `{exc}`")
-        return
-
-    match = next((r for r in roster if r["name"].lower() == player_name.lower()), None)
-    if not match:
-        await interaction.followup.send(f"Player `{player_name}` not found.")
-        return
-
+def build_stats_embed(match: dict) -> discord.Embed:
     joined_dt = match["joined_at"]
     joined_str = joined_dt.strftime("%Y-%m-%d %H:%M") if isinstance(joined_dt, datetime) else "N/A"
     embed = discord.Embed(title=f"Stats: {match['name']}", color=discord.Color.green())
@@ -348,33 +302,286 @@ async def stats(interaction: discord.Interaction, player_name: str):
     embed.add_field(name="Top Score / Day", value=f"{match['pace']}/d", inline=True)
     embed.add_field(name="Contribution", value=f"{match['share_pct']}%", inline=True)
     embed.add_field(name="Joined At", value=joined_str, inline=True)
-    await interaction.followup.send(embed=embed)
+    return embed
 
 
-# Finds the least-contributing eligible member (same rules as the kick check) and
-# posts a warning in general/target chat tagging them that they will be kicked if
-# they don't play due to poor contribution to clan growth.
-@bot.tree.command(name="kick", description="Warn the least-contributing eligible member in chat")
+def build_kick_warning_embed(candidate: dict, mention_text: str, triggered_by: str | None = None) -> discord.Embed:
+    embed = discord.Embed(
+        title="⚠️ Clan Contribution Warning",
+        description=(
+            f"{mention_text}, if you don't play, you will be **kicked** due to your "
+            f"poor contribution for our clan growth."
+        ),
+        color=discord.Color.red(),
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.add_field(name="Score", value=f"{candidate['score']:,}", inline=True)
+    embed.add_field(name="Top Score Today", value=f"{candidate['delta_24h']:+}", inline=True)
+    embed.add_field(name="Top Score / Day", value=f"{candidate['pace']:.1f}/d", inline=True)
+    if triggered_by:
+        embed.set_footer(text=f"Triggered by {triggered_by}")
+    else:
+        embed.set_footer(text="Automated 24h warn-tracker check (staff excluded, tenure >= 1d)")
+    return embed
+
+
+class MyStatsView(discord.ui.View):
+    """Persistent button view (Bloxlink-style setup panel) for self-stats lookup."""
+
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="View My Stats",
+        style=discord.ButtonStyle.success,
+        custom_id="squadtracker:view_my_stats",
+    )
+    async def view_my_stats_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            roster = fetch_roster_with_24h_delta(include_staff=True)
+        except Exception as exc:
+            await interaction.followup.send(f"DB error: `{exc}`", ephemeral=True)
+            return
+
+        match = find_player_for_member(roster, interaction.user)
+        if not match:
+            await interaction.followup.send(
+                "Could not match your Discord/Bloxlink name to a squad player. "
+                "Ask an officer or use `/my-stats player_name:<your_name>`.",
+                ephemeral=True,
+            )
+            return
+
+        stats_channel = await resolve_feature_channel(
+            MY_STATS_CHANNEL_ID, ("my-stats", "mystats", "stats"), interaction.guild
+        )
+        embed = build_stats_embed(match)
+        if stats_channel:
+            await stats_channel.send(content=interaction.user.mention, embed=embed)
+            await interaction.followup.send(f"Posted your stats in {stats_channel.mention}.", ephemeral=True)
+        else:
+            await interaction.followup.send(embed=embed, ephemeral=True)
+
+
+async def post_daily_warn_tracker():
+    channel = await resolve_feature_channel(
+        WARN_TRACKER_CHANNEL_ID, ("warn-tracker", "war-tracker", "kick-check")
+    )
+    if channel is None:
+        print("warn-tracker channel not found; skipping daily kick warning.")
+        return
+
+    roster = fetch_roster_with_24h_delta(include_staff=False)
+    candidate = pick_kick_candidate(roster)
+    if not candidate:
+        await channel.send(
+            f"Checked **{len(roster)}** members — no eligible kick candidates right now "
+            f"(staff excluded, tenure >= 1d)."
+        )
+        return
+
+    member = find_guild_member_for_player(channel.guild, candidate["name"])
+    mention_text = member.mention if member else f"**{candidate['name']}**"
+    embed = build_kick_warning_embed(candidate, mention_text)
+    await channel.send(content=mention_text, embed=embed)
+
+
+async def post_daily_leaderboard():
+    channel = await resolve_feature_channel(
+        LEADERBOARD_CHANNEL_ID, ("leaderboard", "lb")
+    )
+    if channel is None:
+        print("leaderboard channel not found; skipping daily leaderboard post.")
+        return
+
+    roster = fetch_roster_with_24h_delta(include_staff=True)
+    if not roster:
+        return
+    embeds = build_leaderboard_embeds(roster, title="Top Score", color=discord.Color.blurple())
+    for i in range(0, len(embeds), 10):
+        await channel.send(embeds=embeds[i:i + 10])
+
+
+@tasks.loop(hours=24)
+async def daily_warn_tracker():
+    try:
+        await post_daily_warn_tracker()
+    except Exception as exc:
+        print(f"Daily warn-tracker failed: {exc}")
+
+
+@tasks.loop(hours=24)
+async def daily_leaderboard():
+    try:
+        await post_daily_leaderboard()
+    except Exception as exc:
+        print(f"Daily leaderboard failed: {exc}")
+
+
+@daily_warn_tracker.before_loop
+async def before_daily_warn_tracker():
+    await bot.wait_until_ready()
+
+
+@daily_leaderboard.before_loop
+async def before_daily_leaderboard():
+    await bot.wait_until_ready()
+
+
+@bot.event
+async def on_ready():
+    print(f"Logged in as {bot.user} (ID: {bot.user.id})")
+    bot.add_view(MyStatsView())
+    try:
+        synced = await bot.tree.sync()
+        print(f"Synced {len(synced)} slash command(s)")
+    except Exception as exc:
+        print(f"Slash sync failed: {exc}")
+
+    if not daily_warn_tracker.is_running():
+        daily_warn_tracker.start()
+    if not daily_leaderboard.is_running():
+        daily_leaderboard.start()
+
+
+@bot.tree.command(name="leaderboard", description="Post the squad leaderboard into the leaderboard channel")
+@app_commands.choices(sort_by=[
+    app_commands.Choice(name="Top Score", value="score"),
+    app_commands.Choice(name="Top Score Today", value="delta"),
+    app_commands.Choice(name="Top Score / Day", value="pace"),
+])
+async def leaderboard(interaction: discord.Interaction, sort_by: str = "score"):
+    await interaction.response.defer(ephemeral=True)
+    try:
+        roster = fetch_roster_with_24h_delta(include_staff=True)
+    except Exception as exc:
+        await interaction.followup.send(f"DB error: `{exc}`", ephemeral=True)
+        return
+
+    if not roster:
+        await interaction.followup.send("No players found in `players`.", ephemeral=True)
+        return
+
+    if sort_by == "delta":
+        roster.sort(key=lambda r: (r["delta_24h"], r["score"]), reverse=True)
+        label = "Top Score Today"
+        color = discord.Color.teal()
+    elif sort_by == "pace":
+        roster.sort(key=lambda r: (r["pace"], r["score"]), reverse=True)
+        label = "Top Score / Day"
+        color = discord.Color.gold()
+    else:
+        roster.sort(key=lambda r: (r["score"], r["id"]), reverse=True)
+        label = "Top Score"
+        color = discord.Color.blurple()
+
+    for idx, r in enumerate(roster, start=1):
+        r["rank"] = idx
+
+    embeds = build_leaderboard_embeds(roster, title=label, color=color)
+    target = await resolve_feature_channel(
+        LEADERBOARD_CHANNEL_ID, ("leaderboard", "lb"), interaction.guild
+    )
+    if target is None:
+        await interaction.followup.send("Leaderboard channel not found.", ephemeral=True)
+        return
+
+    for i in range(0, len(embeds), 10):
+        await target.send(embeds=embeds[i:i + 10])
+    await interaction.followup.send(f"Posted leaderboard in {target.mention}.", ephemeral=True)
+
+
+@bot.tree.command(name="stats-setup", description="Post the self-stats button panel in the my-stats channel")
+@app_commands.default_permissions(manage_guild=True)
+async def stats_setup(interaction: discord.Interaction):
+    await interaction.response.defer(ephemeral=True)
+    target = await resolve_feature_channel(
+        MY_STATS_CHANNEL_ID, ("my-stats", "mystats", "stats"), interaction.guild
+    )
+    if target is None:
+        await interaction.followup.send("`my-stats` channel not found.", ephemeral=True)
+        return
+
+    embed = discord.Embed(
+        title="Squad Self-Stats",
+        description=(
+            "Don't have a stats role? Click **View My Stats** below (or run `/my-stats`) "
+            "to check your own rank, score, 24h delta, and daily pace."
+        ),
+        color=discord.Color.blurple(),
+    )
+    await target.send(embed=embed, view=MyStatsView())
+    await interaction.followup.send(f"Posted self-stats setup in {target.mention}.", ephemeral=True)
+
+
+@bot.tree.command(name="my-stats", description="View your own squad stats in the my-stats channel")
+async def my_stats(interaction: discord.Interaction, player_name: str | None = None):
+    await interaction.response.defer(ephemeral=True)
+    try:
+        roster = fetch_roster_with_24h_delta(include_staff=True)
+    except Exception as exc:
+        await interaction.followup.send(f"DB error: `{exc}`", ephemeral=True)
+        return
+
+    if player_name:
+        match = next((r for r in roster if r["name"].lower() == player_name.strip().lower()), None)
+    else:
+        match = find_player_for_member(roster, interaction.user)
+
+    if not match:
+        await interaction.followup.send(
+            "Could not find your player entry. Try `/my-stats player_name:<your_name>`.",
+            ephemeral=True,
+        )
+        return
+
+    target = await resolve_feature_channel(
+        MY_STATS_CHANNEL_ID, ("my-stats", "mystats", "stats"), interaction.guild
+    )
+    embed = build_stats_embed(match)
+    if target:
+        await target.send(content=interaction.user.mention, embed=embed)
+        await interaction.followup.send(f"Posted your stats in {target.mention}.", ephemeral=True)
+    else:
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+
+@bot.tree.command(name="stats", description="Show stats for a squad player in the my-stats channel")
+async def stats(interaction: discord.Interaction, player_name: str):
+    await interaction.response.defer(ephemeral=True)
+    try:
+        roster = fetch_roster_with_24h_delta(include_staff=True)
+    except Exception as exc:
+        await interaction.followup.send(f"DB error: `{exc}`", ephemeral=True)
+        return
+
+    match = next((r for r in roster if r["name"].lower() == player_name.lower()), None)
+    if not match:
+        await interaction.followup.send(f"Player `{player_name}` not found.", ephemeral=True)
+        return
+
+    target = await resolve_feature_channel(
+        MY_STATS_CHANNEL_ID, ("my-stats", "mystats", "stats"), interaction.guild
+    )
+    embed = build_stats_embed(match)
+    if target:
+        await target.send(embed=embed)
+        await interaction.followup.send(f"Posted stats for **{match['name']}** in {target.mention}.", ephemeral=True)
+    else:
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+
+@bot.tree.command(name="kick", description="Warn the least-contributing eligible member in warn-tracker")
 @app_commands.default_permissions(kick_members=True)
-@app_commands.describe(
-    channel="Channel to post the warning in (defaults to KICKCHECK_CHANNEL_ID or current channel)",
-)
-async def kick_warning(
-    interaction: discord.Interaction,
-    channel: discord.TextChannel | None = None,
-):
+async def kick_warning(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True)
 
-    target_channel = channel
-    if target_channel is None and KICKCHECK_CHANNEL_ID:
-        fetched = bot.get_channel(KICKCHECK_CHANNEL_ID)
-        if isinstance(fetched, discord.TextChannel):
-            target_channel = fetched
-    if target_channel is None and isinstance(interaction.channel, discord.TextChannel):
-        target_channel = interaction.channel
-
+    target_channel = await resolve_feature_channel(
+        WARN_TRACKER_CHANNEL_ID, ("warn-tracker", "war-tracker", "kick-check"), interaction.guild
+    )
     if target_channel is None:
-        await interaction.followup.send("No valid text channel found to send the warning.", ephemeral=True)
+        await interaction.followup.send("`warn-tracker` channel not found.", ephemeral=True)
         return
 
     try:
@@ -390,20 +597,7 @@ async def kick_warning(
 
     member = find_guild_member_for_player(interaction.guild, candidate["name"])
     mention_text = member.mention if member else f"**{candidate['name']}**"
-
-    embed = discord.Embed(
-        title="⚠️ Clan Contribution Warning",
-        description=(
-            f"{mention_text}, if you don't play, you will be **kicked** due to your "
-            f"poor contribution for our clan growth."
-        ),
-        color=discord.Color.red(),
-        timestamp=datetime.now(timezone.utc),
-    )
-    embed.add_field(name="Score", value=f"{candidate['score']:,}", inline=True)
-    embed.add_field(name="Top Score Today", value=f"{candidate['delta_24h']:+}", inline=True)
-    embed.add_field(name="Top Score / Day", value=f"{candidate['pace']:.1f}/d", inline=True)
-    embed.set_footer(text=f"Triggered by {interaction.user.display_name}")
+    embed = build_kick_warning_embed(candidate, mention_text, triggered_by=interaction.user.display_name)
 
     try:
         await target_channel.send(content=mention_text, embed=embed)
