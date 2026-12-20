@@ -939,13 +939,15 @@ class PlayerTrackerApp:
         self.root = root
         self.root.title(f"Squad Score & Join Tracker  v{APP_VERSION}")
         self.root.geometry("1240x740")
-        self.root.minsize(1020, 600)
+        self.root.minsize(1020, 520)
         self.sort_index = 0
         self.all_rows = []
         self.current_rows = []
         self._busy = False
         self._action_buttons = []
         self.update_banner = None
+        self.compact_mode = False
+        self._saved_geometry = None
 
         apply_theme(self.root)
         apply_window_icon(self.root)
@@ -964,46 +966,58 @@ class PlayerTrackerApp:
         left_hdr = tk.Frame(header_card.body, bg=BG_CARD)
         left_hdr.pack(side=tk.LEFT)
         ttk.Label(left_hdr, text="Squad Score & Join Tracker", style="Title.TLabel").pack(anchor=tk.W)
-        ttk.Label(
+        self.subtitle_label = ttk.Label(
             left_hdr,
             text=f"v{APP_VERSION}  •  24-Friend Live Leaderboard  •  Append-Only score_logs  •  Smart Kick Check",
             style="Subtitle.TLabel",
-        ).pack(anchor=tk.W, pady=(2, 0))
+        )
+        self.subtitle_label.pack(anchor=tk.W, pady=(2, 0))
+
+        right_hdr = tk.Frame(header_card.body, bg=BG_CARD)
+        right_hdr.pack(side=tk.RIGHT)
+
+        self.compact_btn = ttk.Button(
+            right_hdr,
+            text="Focus Mode",
+            style="Sort.TButton",
+            command=self.toggle_compact_mode,
+        )
+        self.compact_btn.pack(side=tk.LEFT, padx=(0, 10))
 
         badge = tk.Frame(
-            header_card.body,
+            right_hdr,
             bg="#0c261d",
             highlightbackground="#10b981",
             highlightthickness=1,
             padx=14,
             pady=6,
         )
-        badge.pack(side=tk.RIGHT)
+        badge.pack(side=tk.LEFT)
         self.conn_label = tk.Label(badge, text="● CONNECTED", bg="#0c261d", fg="#34d399", font=("Segoe UI", 9, "bold"))
         self.conn_label.pack()
 
         # --- Stats Grid Div ---
-        stats_grid = tk.Frame(canvas, bg=BG_APP)
-        stats_grid.pack(fill=tk.X, pady=(0, 14))
-        stats_grid.columnconfigure((0, 1, 2, 3), weight=1, uniform="stats")
+        self.stats_grid = tk.Frame(canvas, bg=BG_APP)
+        self.stats_grid.pack(fill=tk.X, pady=(0, 14))
+        self.stats_grid.columnconfigure((0, 1, 2, 3), weight=1, uniform="stats")
 
-        self.stat_roster = StatDiv(stats_grid, "Squad Roster", f"0 / {MAX_SQUAD_SIZE}", ACCENT_CYAN)
+        self.stat_roster = StatDiv(self.stats_grid, "Squad Roster", f"0 / {MAX_SQUAD_SIZE}", ACCENT_CYAN)
         self.stat_roster.grid(row=0, column=0, sticky=tk.EW, padx=(0, 10))
 
-        self.stat_top = StatDiv(stats_grid, "Top Score", "—", WARNING)
+        self.stat_top = StatDiv(self.stats_grid, "Top Score", "—", WARNING)
         self.stat_top.grid(row=0, column=1, sticky=tk.EW, padx=5)
 
-        self.stat_avg = StatDiv(stats_grid, "Average Score", "0", SUCCESS)
+        self.stat_avg = StatDiv(self.stats_grid, "Average Score", "0", SUCCESS)
         self.stat_avg.grid(row=0, column=2, sticky=tk.EW, padx=5)
 
-        self.stat_pace = StatDiv(stats_grid, "Avg Daily Pace", "0.0 /d", ACCENT_INDIGO)
+        self.stat_pace = StatDiv(self.stats_grid, "Avg Daily Pace", "0.0 /d", ACCENT_INDIGO)
         self.stat_pace.grid(row=0, column=3, sticky=tk.EW, padx=(10, 0))
 
         # --- Add Player Div ---
-        add_card = DivCard(canvas, title="Add Player", meta="Instant Log", padx=20, pady=14)
-        add_card.pack(fill=tk.X, pady=(0, 14))
+        self.add_card = DivCard(canvas, title="Add Player", meta="Instant Log", padx=20, pady=14)
+        self.add_card.pack(fill=tk.X, pady=(0, 14))
 
-        form_grid = tk.Frame(add_card.body, bg=BG_CARD)
+        form_grid = tk.Frame(self.add_card.body, bg=BG_CARD)
         form_grid.pack(fill=tk.X)
 
         ttk.Label(form_grid, text="PLAYER NAME", style="FieldLabel.TLabel").grid(row=0, column=0, sticky=tk.W, pady=(0, 4))
@@ -1036,7 +1050,7 @@ class PlayerTrackerApp:
         form_grid.columnconfigure(0, weight=2)
         form_grid.columnconfigure(3, weight=1)
 
-        status_bar = tk.Frame(add_card.body, bg=BG_CARD)
+        status_bar = tk.Frame(self.add_card.body, bg=BG_CARD)
         status_bar.pack(fill=tk.X, pady=(12, 0))
         self.status_label = tk.Label(
             status_bar,
@@ -1048,10 +1062,13 @@ class PlayerTrackerApp:
         self.status_label.pack(side=tk.LEFT)
 
         # --- Leaderboard & Kick Check Div ---
-        board_card = DivCard(canvas, title="Leaderboard & Kick Check", meta="Live Squad", padx=20, pady=14)
-        board_card.pack(fill=tk.BOTH, expand=True)
+        self.board_card = DivCard(canvas, title="Leaderboard & Kick Check", meta="Live Squad", padx=20, pady=14)
+        self.board_card.pack(fill=tk.BOTH, expand=True)
 
-        filter_bar = tk.Frame(board_card.body, bg=BG_CARD)
+        self.board_controls = tk.Frame(self.board_card.body, bg=BG_CARD)
+        self.board_controls.pack(fill=tk.X)
+
+        filter_bar = tk.Frame(self.board_controls, bg=BG_CARD)
         filter_bar.pack(fill=tk.X, pady=(0, 12))
 
         ttk.Label(filter_bar, text="SEARCH", style="FieldLabel.TLabel").pack(side=tk.LEFT, padx=(0, 8))
@@ -1071,7 +1088,7 @@ class PlayerTrackerApp:
         self.count_label = tk.Label(filter_bar, text="Showing 0 player(s)", bg=BG_CARD, fg=FG_SECONDARY, font=("Segoe UI", 9, "bold"))
         self.count_label.pack(side=tk.RIGHT)
 
-        action_bar = tk.Frame(board_card.body, bg=BG_CARD)
+        action_bar = tk.Frame(self.board_controls, bg=BG_CARD)
         action_bar.pack(fill=tk.X, pady=(0, 12))
 
         plus_btn = ttk.Button(action_bar, text=f"+{SCORE_STEP} Pts", command=lambda: self.adjust_selected_score(SCORE_STEP))
@@ -1114,7 +1131,7 @@ class PlayerTrackerApp:
         ]
 
         table_div = tk.Frame(
-            board_card.body,
+            self.board_card.body,
             bg=BG_INPUT,
             highlightbackground=BORDER,
             highlightthickness=1,
@@ -1154,6 +1171,37 @@ class PlayerTrackerApp:
         self.tree.configure(yscrollcommand=scrollbar.set)
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+
+    def toggle_compact_mode(self):
+        self.compact_mode = not self.compact_mode
+
+        if self.compact_mode:
+            self._saved_geometry = self.root.geometry()
+            self.subtitle_label.pack_forget()
+            self.stats_grid.pack_forget()
+            self.add_card.pack_forget()
+            self.board_controls.pack_forget()
+            self.compact_btn.configure(text="Full View")
+
+            try:
+                dims, pos = self._saved_geometry.split("+", 1)
+                w_str, h_str = dims.split("x", 1)
+                new_h = min(int(h_str), 540)
+                self.root.geometry(f"{w_str}x{new_h}+{pos}")
+            except Exception:
+                pass
+        else:
+            self.stats_grid.pack(fill=tk.X, pady=(0, 14), before=self.board_card)
+            self.add_card.pack(fill=tk.X, pady=(0, 14), before=self.board_card)
+            self.subtitle_label.pack(anchor=tk.W, pady=(2, 0))
+            self.board_controls.pack(fill=tk.X, before=self.tree.master)
+            self.compact_btn.configure(text="Focus Mode")
+
+            if self._saved_geometry:
+                try:
+                    self.root.geometry(self._saved_geometry)
+                except Exception:
+                    pass
 
     def _check_for_updates_async(self):
         def worker():
