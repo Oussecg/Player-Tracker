@@ -324,7 +324,7 @@ def build_kick_warning_embed(candidate: dict, mention_text: str, triggered_by: s
 
 
 class MyStatsView(discord.ui.View):
-    """Persistent button view for self-stats lookup."""
+    """Persistent button view for private self-stats lookup."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -351,15 +351,7 @@ class MyStatsView(discord.ui.View):
             )
             return
 
-        stats_channel = await resolve_feature_channel(
-            MY_STATS_CHANNEL_ID, ("my-stats", "mystats", "stats"), interaction.guild
-        )
-        embed = build_stats_embed(match)
-        if stats_channel:
-            await stats_channel.send(content=interaction.user.mention, embed=embed)
-            await interaction.followup.send(f"Posted your stats in {stats_channel.mention}.", ephemeral=True)
-        else:
-            await interaction.followup.send(embed=embed, ephemeral=True)
+        await interaction.followup.send(embed=build_stats_embed(match), ephemeral=True)
 
 
 async def post_daily_kick_check():
@@ -505,7 +497,7 @@ async def stats_setup(interaction: discord.Interaction):
         title="Squad Self-Stats",
         description=(
             "Don't have a stats role? Click **View My Stats** below (or run `/my-stats`) "
-            "to check your own rank, score, 24h delta, and daily pace."
+            "to check your own rank, score, 24h delta, and daily pace privately."
         ),
         color=discord.Color.blurple(),
     )
@@ -513,7 +505,7 @@ async def stats_setup(interaction: discord.Interaction):
     await interaction.followup.send(f"Posted self-stats setup in {target.mention}.", ephemeral=True)
 
 
-@bot.tree.command(name="my-stats", description="View your own squad stats in the my-stats channel")
+@bot.tree.command(name="my-stats", description="View your own squad stats privately")
 async def my_stats(interaction: discord.Interaction, player_name: str | None = None):
     await interaction.response.defer(ephemeral=True)
     try:
@@ -534,18 +526,10 @@ async def my_stats(interaction: discord.Interaction, player_name: str | None = N
         )
         return
 
-    target = await resolve_feature_channel(
-        MY_STATS_CHANNEL_ID, ("my-stats", "mystats", "stats"), interaction.guild
-    )
-    embed = build_stats_embed(match)
-    if target:
-        await target.send(content=interaction.user.mention, embed=embed)
-        await interaction.followup.send(f"Posted your stats in {target.mention}.", ephemeral=True)
-    else:
-        await interaction.followup.send(embed=embed, ephemeral=True)
+    await interaction.followup.send(embed=build_stats_embed(match), ephemeral=True)
 
 
-@bot.tree.command(name="stats", description="Show stats for a squad player in the my-stats channel")
+@bot.tree.command(name="stats", description="Show stats for a squad player privately")
 async def stats(interaction: discord.Interaction, player_name: str):
     await interaction.response.defer(ephemeral=True)
     try:
@@ -559,15 +543,7 @@ async def stats(interaction: discord.Interaction, player_name: str):
         await interaction.followup.send(f"Player `{player_name}` not found.", ephemeral=True)
         return
 
-    target = await resolve_feature_channel(
-        MY_STATS_CHANNEL_ID, ("my-stats", "mystats", "stats"), interaction.guild
-    )
-    embed = build_stats_embed(match)
-    if target:
-        await target.send(embed=embed)
-        await interaction.followup.send(f"Posted stats for **{match['name']}** in {target.mention}.", ephemeral=True)
-    else:
-        await interaction.followup.send(embed=embed, ephemeral=True)
+    await interaction.followup.send(embed=build_stats_embed(match), ephemeral=True)
 
 
 @bot.tree.command(name="kick", description="Warn the least-contributing eligible member in the kick-check channel")
