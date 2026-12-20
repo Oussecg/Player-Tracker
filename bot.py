@@ -13,6 +13,15 @@ BASE_DIR = Path(__file__).resolve().parent
 
 EXCLUDED_ROLES = {"owner", "co-owner", "officer", "admin", "employer"}
 
+# Palette
+COLOR_DANGER = 0xDC2626       # Crimson red for warn-tracker
+COLOR_DANGER_DARK = 0x7F1D1D  # Dark blood red for no-candidate / critical accents
+COLOR_STATS_PANEL = 0x991B1B  # Matching dark crimson accent for the panel
+COLOR_STATS_CARD = 0x10B981   # Emerald for personal stats
+COLOR_LB_SCORE = 0xEF4444     # Bold red-accented leaderboard default
+COLOR_LB_DELTA = 0x06B6D4
+COLOR_LB_PACE = 0xF59E0B
+
 
 def load_token() -> str | None:
     env_token = os.getenv("DISCORD_BOT_TOKEN", "").strip()
@@ -48,7 +57,6 @@ intents = discord.Intents.default()
 intents.members = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 
-# Fallback cache in case DB table writes aren't available yet: channel_id -> list[message_id]
 _LAST_LEADERBOARD_MESSAGES: dict[int, list[int]] = {}
 
 
@@ -300,7 +308,7 @@ def rank_badge(rank: int) -> str:
         return "🥈"
     if rank == 3:
         return "🥉"
-    return f"**#{rank}**"
+    return f"`#{rank:02d}`"
 
 
 def delta_dot(delta: int) -> str:
@@ -320,7 +328,7 @@ def role_tag(role: str) -> str:
     return ""
 
 
-def build_leaderboard_embeds(roster: list[dict], title: str, color: discord.Color) -> list[discord.Embed]:
+def build_leaderboard_embeds(roster: list[dict], title: str, color: int) -> list[discord.Embed]:
     embeds: list[discord.Embed] = []
     chunk_size = 10
     total_pages = max(1, (len(roster) + chunk_size - 1) // chunk_size)
@@ -329,24 +337,25 @@ def build_leaderboard_embeds(roster: list[dict], title: str, color: discord.Colo
         start = page_idx * chunk_size
         slice_rows = roster[start:start + chunk_size]
 
-        cards = []
+        lines = []
         for i, r in enumerate(slice_rows):
             rank = start + i + 1
             badge = rank_badge(rank)
             dot = delta_dot(r["delta_24h"])
             tag = role_tag(r["role"])
-            cards.append(
+            lines.append(
                 f"{badge} **{r['name']}**{tag}\n"
-                f"╰ `{r['score']:,}` pts  •  {dot} `{r['delta_24h']:+}` today  •  `{r['pace']:.1f}/d`"
+                f"   `{r['score']:>8,}` pts  {dot} `{r['delta_24h']:>+6}` 24h  `{r['pace']:>6.1f}/d`"
             )
 
         embed = discord.Embed(
-            title=f"{title}  ·  Page {page_idx + 1}/{total_pages}",
-            description="\n\n".join(cards),
+            title=f"🏆 CRAZY VBL  ·  {title}",
+            description="\n".join(lines),
             color=color,
             timestamp=datetime.now(timezone.utc),
         )
-        embed.set_footer(text="🟢 gain  🟡 flat  🔴 loss  •  All ranks included")
+        embed.set_author(name="SQUAD RANKINGS")
+        embed.set_footer(text=f"Page {page_idx + 1}/{total_pages}  •  🟢 gain  🟡 flat  🔴 loss")
         embeds.append(embed)
     return embeds
 
@@ -377,37 +386,90 @@ async def publish_leaderboard_to_channel(channel: discord.TextChannel, embeds: l
 
 def build_stats_embed(match: dict) -> discord.Embed:
     joined_dt = match["joined_at"]
-    joined_str = joined_dt.strftime("%Y-%m-%d %H:%M") if isinstance(joined_dt, datetime) else "N/A"
-    embed = discord.Embed(title=f"Stats: {match['name']}", color=discord.Color.green())
-    embed.add_field(name="Rank", value=f"#{match['rank']}", inline=True)
-    embed.add_field(name="ID", value=str(match["id"]), inline=True)
-    embed.add_field(name="Role", value=match["role"], inline=True)
-    embed.add_field(name="Score", value=f"{match['score']:,}", inline=True)
-    embed.add_field(name="Top Score Today", value=f"{match['delta_24h']:+}", inline=True)
-    embed.add_field(name="Top Score / Day", value=f"{match['pace']}/d", inline=True)
-    embed.add_field(name="Contribution", value=f"{match['share_pct']}%", inline=True)
-    embed.add_field(name="Joined At", value=joined_str, inline=True)
+    joined_str = joined_dt.strftime("%Y-%m-%d %H:%M UTC") if isinstance(joined_dt, datetime) else "N/A"
+    embed = discord.Embed(
+        title=f"📊 {match['name']}",
+        description=f"Rank **#{match['rank']}**  •  Role `{match['role']}`  •  Share **{match['share_pct']}%**",
+        color=COLOR_STATS_CARD,
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.set_author(name="PRIVATE PLAYER DOSSIER")
+    embed.add_field(
+        name="Metrics",
+        value=(
+            "```text\n"
+            f"ID          : #{match['id']}\n"
+            f"Score       : {match['score']:,}\n"
+            f"24h Delta   : {match['delta_24h']:+}\n"
+            f"Pace / Day  : {match['pace']:.1f}/d\n"
+            f"Joined At   : {joined_str}\n"
+            "```"
+        ),
+        inline=False,
+    )
+    embed.set_footer(text="Visible only to you")
+    return embed
+
+
+def build_stats_panel_embed() -> discord.Embed:
+    embed = discord.Embed(
+        title="🛑 SELF-STATS TERMINAL",
+        description=(
+            "```text\n"
+            "ACCESS : PUBLIC BUTTON -> PRIVATE EPHEMERAL REPLY\n"
+            "STATUS : ONLINE\n"
+            "```\n"
+            "No stats role required. Press **View My Stats** below or run `/my-stats` "
+            "to pull your live dossier without cluttering the channel."
+        ),
+        color=COLOR_STATS_PANEL,
+    )
+    embed.set_author(name="CRAZY VBL  ·  PLAYER TRACKER")
+    embed.set_footer(text="Matches your Discord / Bloxlink display name")
     return embed
 
 
 def build_kick_warning_embed(candidate: dict, mention_text: str, triggered_by: str | None = None) -> discord.Embed:
     embed = discord.Embed(
-        title="⚠️ Clan Contribution Warning",
+        title="🩸 EXECUTION / KICK WARNING",
         description=(
-            f"{mention_text}, if you don't play, you will be **kicked** due to your "
-            f"poor contribution for our clan growth."
+            f"🔴 **TARGET:** {mention_text} (`#{candidate['rank']}` • `{candidate['role']}`)\n"
+            f"Play and contribute to clan growth or face **removal from the roster**.\n\n"
+            "```ansi\n"
+            "\u001b[1;31m[ DANGER ] LOWEST ELIGIBLE CONTRIBUTION DETECTED\u001b[0m\n"
+            f"Player      : {candidate['name']} (ID #{candidate['id']})\n"
+            f"Score       : {candidate['score']:,}\n"
+            f"24h Delta   : {candidate['delta_24h']:+}\n"
+            f"Pace / Day  : {candidate['pace']:.1f}/d\n"
+            f"Tenure      : {candidate['tenure_days']:.1f}d\n"
+            "```"
         ),
-        color=discord.Color.red(),
+        color=COLOR_DANGER,
         timestamp=datetime.now(timezone.utc),
     )
-    embed.add_field(name="Score", value=f"{candidate['score']:,}", inline=True)
-    embed.add_field(name="Top Score Today", value=f"{candidate['delta_24h']:+}", inline=True)
-    embed.add_field(name="Top Score / Day", value=f"{candidate['pace']:.1f}/d", inline=True)
+    embed.set_author(name="WARREN TRUCKER  ·  WARN-TRACKER")
+    embed.add_field(name="Score", value=f"`{candidate['score']:,}`", inline=True)
+    embed.add_field(name="24h Delta", value=f"`{candidate['delta_24h']:+}`", inline=True)
+    embed.add_field(name="Pace / Day", value=f"`{candidate['pace']:.1f}/d`", inline=True)
     if triggered_by:
-        embed.set_footer(text=f"Triggered by {triggered_by}")
+        embed.set_footer(text=f"Manual trigger by {triggered_by}  •  Staff excluded, tenure >= 1d")
     else:
-        embed.set_footer(text="Automated 24h kick check (staff excluded, tenure >= 1d)")
+        embed.set_footer(text="Automated 24h sweep  •  Staff excluded, tenure >= 1d")
     return embed
+
+
+def build_no_candidate_embed(total_checked: int) -> discord.Embed:
+    return discord.Embed(
+        title="🛑 WARN-TRACKER CLEAR",
+        description=(
+            f"```text\n"
+            f"CHECKED : {total_checked} eligible members\n"
+            f"RESULT  : NO KICK CANDIDATES (tenure >= 1d, staff excluded)\n"
+            f"```"
+        ),
+        color=COLOR_DANGER_DARK,
+        timestamp=datetime.now(timezone.utc),
+    )
 
 
 class MyStatsView(discord.ui.View):
@@ -418,7 +480,8 @@ class MyStatsView(discord.ui.View):
 
     @discord.ui.button(
         label="View My Stats",
-        style=discord.ButtonStyle.success,
+        emoji="📊",
+        style=discord.ButtonStyle.danger,
         custom_id="squadtracker:view_my_stats",
     )
     async def view_my_stats_button(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -433,7 +496,7 @@ class MyStatsView(discord.ui.View):
         if not match:
             await interaction.followup.send(
                 "Could not match your Discord/Bloxlink name to a squad player. "
-                "Ask an officer or use `/my-stats player_name:<your_name>`.",
+                "Try `/my-stats player_name:<your_name>`.",
                 ephemeral=True,
             )
             return
@@ -452,10 +515,7 @@ async def post_daily_kick_check():
     roster = fetch_roster_with_24h_delta(include_staff=False)
     candidate = pick_kick_candidate(roster)
     if not candidate:
-        await channel.send(
-            f"Checked **{len(roster)}** members — no eligible kick candidates right now "
-            f"(staff excluded, tenure >= 1d)."
-        )
+        await channel.send(embed=build_no_candidate_embed(len(roster)))
         return
 
     member = find_guild_member_for_player(channel.guild, candidate["name"])
@@ -475,7 +535,7 @@ async def post_daily_leaderboard():
     roster = fetch_roster_with_24h_delta(include_staff=True)
     if not roster:
         return
-    embeds = build_leaderboard_embeds(roster, title="Top Score", color=discord.Color.blurple())
+    embeds = build_leaderboard_embeds(roster, title="Top Score", color=COLOR_LB_SCORE)
     await publish_leaderboard_to_channel(channel, embeds)
 
 
@@ -542,15 +602,15 @@ async def leaderboard(interaction: discord.Interaction, sort_by: str = "score"):
     if sort_by == "delta":
         roster.sort(key=lambda r: (r["delta_24h"], r["score"]), reverse=True)
         label = "Top Score Today"
-        color = discord.Color.teal()
+        color = COLOR_LB_DELTA
     elif sort_by == "pace":
         roster.sort(key=lambda r: (r["pace"], r["score"]), reverse=True)
         label = "Top Score / Day"
-        color = discord.Color.gold()
+        color = COLOR_LB_PACE
     else:
         roster.sort(key=lambda r: (r["score"], r["id"]), reverse=True)
         label = "Top Score"
-        color = discord.Color.blurple()
+        color = COLOR_LB_SCORE
 
     for idx, r in enumerate(roster, start=1):
         r["rank"] = idx
@@ -578,15 +638,7 @@ async def stats_setup(interaction: discord.Interaction):
         await interaction.followup.send("`my-stats` channel not found.", ephemeral=True)
         return
 
-    embed = discord.Embed(
-        title="Squad Self-Stats",
-        description=(
-            "Don't have a stats role? Click **View My Stats** below (or run `/my-stats`) "
-            "to check your own rank, score, 24h delta, and daily pace privately."
-        ),
-        color=discord.Color.blurple(),
-    )
-    await target.send(embed=embed, view=MyStatsView())
+    await target.send(embed=build_stats_panel_embed(), view=MyStatsView())
     await interaction.followup.send(f"Posted self-stats setup in {target.mention}.", ephemeral=True)
 
 
