@@ -13,14 +13,11 @@ BASE_DIR = Path(__file__).resolve().parent
 
 EXCLUDED_ROLES = {"owner", "co-owner", "officer", "admin", "employer"}
 
-# Palette
+# Palette for warn-tracker / stats redesign (leaderboard keeps original colors)
 COLOR_DANGER = 0xDC2626       # Crimson red for warn-tracker
 COLOR_DANGER_DARK = 0x7F1D1D  # Dark blood red for no-candidate / critical accents
 COLOR_STATS_PANEL = 0x991B1B  # Matching dark crimson accent for the panel
 COLOR_STATS_CARD = 0x10B981   # Emerald for personal stats
-COLOR_LB_SCORE = 0xEF4444     # Bold red-accented leaderboard default
-COLOR_LB_DELTA = 0x06B6D4
-COLOR_LB_PACE = 0xF59E0B
 
 
 def load_token() -> str | None:
@@ -308,7 +305,7 @@ def rank_badge(rank: int) -> str:
         return "🥈"
     if rank == 3:
         return "🥉"
-    return f"`#{rank:02d}`"
+    return f"**#{rank}**"
 
 
 def delta_dot(delta: int) -> str:
@@ -328,7 +325,7 @@ def role_tag(role: str) -> str:
     return ""
 
 
-def build_leaderboard_embeds(roster: list[dict], title: str, color: int) -> list[discord.Embed]:
+def build_leaderboard_embeds(roster: list[dict], title: str, color: discord.Color) -> list[discord.Embed]:
     embeds: list[discord.Embed] = []
     chunk_size = 10
     total_pages = max(1, (len(roster) + chunk_size - 1) // chunk_size)
@@ -337,25 +334,24 @@ def build_leaderboard_embeds(roster: list[dict], title: str, color: int) -> list
         start = page_idx * chunk_size
         slice_rows = roster[start:start + chunk_size]
 
-        lines = []
+        cards = []
         for i, r in enumerate(slice_rows):
             rank = start + i + 1
             badge = rank_badge(rank)
             dot = delta_dot(r["delta_24h"])
             tag = role_tag(r["role"])
-            lines.append(
+            cards.append(
                 f"{badge} **{r['name']}**{tag}\n"
-                f"   `{r['score']:>8,}` pts  {dot} `{r['delta_24h']:>+6}` 24h  `{r['pace']:>6.1f}/d`"
+                f"╰ `{r['score']:,}` pts  •  {dot} `{r['delta_24h']:+}` today  •  `{r['pace']:.1f}/d`"
             )
 
         embed = discord.Embed(
-            title=f"🏆 CRAZY VBL  ·  {title}",
-            description="\n".join(lines),
+            title=f"{title}  ·  Page {page_idx + 1}/{total_pages}",
+            description="\n\n".join(cards),
             color=color,
             timestamp=datetime.now(timezone.utc),
         )
-        embed.set_author(name="SQUAD RANKINGS")
-        embed.set_footer(text=f"Page {page_idx + 1}/{total_pages}  •  🟢 gain  🟡 flat  🔴 loss")
+        embed.set_footer(text="🟢 gain  🟡 flat  🔴 loss  •  All ranks included")
         embeds.append(embed)
     return embeds
 
@@ -535,7 +531,7 @@ async def post_daily_leaderboard():
     roster = fetch_roster_with_24h_delta(include_staff=True)
     if not roster:
         return
-    embeds = build_leaderboard_embeds(roster, title="Top Score", color=COLOR_LB_SCORE)
+    embeds = build_leaderboard_embeds(roster, title="Top Score", color=discord.Color.blurple())
     await publish_leaderboard_to_channel(channel, embeds)
 
 
@@ -602,15 +598,15 @@ async def leaderboard(interaction: discord.Interaction, sort_by: str = "score"):
     if sort_by == "delta":
         roster.sort(key=lambda r: (r["delta_24h"], r["score"]), reverse=True)
         label = "Top Score Today"
-        color = COLOR_LB_DELTA
+        color = discord.Color.teal()
     elif sort_by == "pace":
         roster.sort(key=lambda r: (r["pace"], r["score"]), reverse=True)
         label = "Top Score / Day"
-        color = COLOR_LB_PACE
+        color = discord.Color.gold()
     else:
         roster.sort(key=lambda r: (r["score"], r["id"]), reverse=True)
         label = "Top Score"
-        color = COLOR_LB_SCORE
+        color = discord.Color.blurple()
 
     for idx, r in enumerate(roster, start=1):
         r["rank"] = idx
