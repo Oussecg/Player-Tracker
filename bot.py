@@ -39,8 +39,7 @@ def _env_channel_id(*names: str) -> int:
 TOKEN = load_token()
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
-# Backward-compatible with KICKCHECK_CHANNEL_ID
-WARN_TRACKER_CHANNEL_ID = _env_channel_id("WARN_TRACKER_CHANNEL_ID", "KICKCHECK_CHANNEL_ID")
+KICKCHECK_CHANNEL_ID = _env_channel_id("KICKCHECK_CHANNEL_ID")
 LEADERBOARD_CHANNEL_ID = _env_channel_id("LEADERBOARD_CHANNEL_ID")
 MY_STATS_CHANNEL_ID = _env_channel_id("MY_STATS_CHANNEL_ID")
 
@@ -181,7 +180,6 @@ def find_player_for_member(roster: list[dict], member: discord.abc.User) -> dict
         getattr(member, "global_name", "") or "",
         getattr(member, "name", ""),
     ]
-    # Extract Bloxlink/parenthetical handles if present, e.g. "Nick (roblox_user)"
     expanded = []
     for c in candidates:
         if not c:
@@ -321,12 +319,12 @@ def build_kick_warning_embed(candidate: dict, mention_text: str, triggered_by: s
     if triggered_by:
         embed.set_footer(text=f"Triggered by {triggered_by}")
     else:
-        embed.set_footer(text="Automated 24h warn-tracker check (staff excluded, tenure >= 1d)")
+        embed.set_footer(text="Automated 24h kick check (staff excluded, tenure >= 1d)")
     return embed
 
 
 class MyStatsView(discord.ui.View):
-    """Persistent button view (Bloxlink-style setup panel) for self-stats lookup."""
+    """Persistent button view for self-stats lookup."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -364,12 +362,12 @@ class MyStatsView(discord.ui.View):
             await interaction.followup.send(embed=embed, ephemeral=True)
 
 
-async def post_daily_warn_tracker():
+async def post_daily_kick_check():
     channel = await resolve_feature_channel(
-        WARN_TRACKER_CHANNEL_ID, ("warn-tracker", "war-tracker", "kick-check")
+        KICKCHECK_CHANNEL_ID, ("warn-tracker", "kick-check", "kickcheck")
     )
     if channel is None:
-        print("warn-tracker channel not found; skipping daily kick warning.")
+        print("kick-check / warn-tracker channel not found; skipping daily kick warning.")
         return
 
     roster = fetch_roster_with_24h_delta(include_staff=False)
@@ -404,11 +402,11 @@ async def post_daily_leaderboard():
 
 
 @tasks.loop(hours=24)
-async def daily_warn_tracker():
+async def daily_kick_check():
     try:
-        await post_daily_warn_tracker()
+        await post_daily_kick_check()
     except Exception as exc:
-        print(f"Daily warn-tracker failed: {exc}")
+        print(f"Daily kick check failed: {exc}")
 
 
 @tasks.loop(hours=24)
@@ -419,8 +417,8 @@ async def daily_leaderboard():
         print(f"Daily leaderboard failed: {exc}")
 
 
-@daily_warn_tracker.before_loop
-async def before_daily_warn_tracker():
+@daily_kick_check.before_loop
+async def before_daily_kick_check():
     await bot.wait_until_ready()
 
 
@@ -439,8 +437,8 @@ async def on_ready():
     except Exception as exc:
         print(f"Slash sync failed: {exc}")
 
-    if not daily_warn_tracker.is_running():
-        daily_warn_tracker.start()
+    if not daily_kick_check.is_running():
+        daily_kick_check.start()
     if not daily_leaderboard.is_running():
         daily_leaderboard.start()
 
@@ -572,16 +570,16 @@ async def stats(interaction: discord.Interaction, player_name: str):
         await interaction.followup.send(embed=embed, ephemeral=True)
 
 
-@bot.tree.command(name="kick", description="Warn the least-contributing eligible member in warn-tracker")
+@bot.tree.command(name="kick", description="Warn the least-contributing eligible member in the kick-check channel")
 @app_commands.default_permissions(kick_members=True)
 async def kick_warning(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True)
 
     target_channel = await resolve_feature_channel(
-        WARN_TRACKER_CHANNEL_ID, ("warn-tracker", "war-tracker", "kick-check"), interaction.guild
+        KICKCHECK_CHANNEL_ID, ("warn-tracker", "kick-check", "kickcheck"), interaction.guild
     )
     if target_channel is None:
-        await interaction.followup.send("`warn-tracker` channel not found.", ephemeral=True)
+        await interaction.followup.send("Kick-check channel not found.", ephemeral=True)
         return
 
     try:
