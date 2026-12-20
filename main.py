@@ -21,7 +21,7 @@ password = "goPk0q1TdcHrqIra"
 MAX_SQUAD_SIZE = 24
 SCORE_STEP = 100
 MIN_KICK_TENURE_DAYS = 1.0
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.1.2"
 DEFAULT_DOWNLOAD_URL = "https://github.com/Oussecg/Player-Tracker/tree/master/installer_output"
 ROLES = ("owner", "employer", "member")
 TIME_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
@@ -659,7 +659,8 @@ class ScoreHistoryDialog(tk.Toplevel):
     def __init__(self, parent: tk.Tk, player_id: int, player_name: str, logs: list):
         super().__init__(parent)
         self.title(f"Score History — {player_name} (#{player_id})")
-        self.geometry("540x380")
+        self.geometry("560x400")
+        self.minsize(480, 320)
         self.configure(bg=BG_APP)
         apply_window_icon(self)
         self.transient(parent)
@@ -691,8 +692,8 @@ class EditPlayerDialog(tk.Toplevel):
     def __init__(self, parent: tk.Tk, player_row: tuple, on_saved):
         super().__init__(parent)
         self.title(f"Edit Player #{player_row[0]}")
-        self.geometry("460x310")
-        self.resizable(False, False)
+        self.geometry("540x410")
+        self.minsize(480, 380)
         self.configure(bg=BG_APP)
         apply_window_icon(self)
         self.transient(parent)
@@ -701,30 +702,33 @@ class EditPlayerDialog(tk.Toplevel):
         self.player_id, current_name, current_role, current_score, current_joined = player_row
         self.on_saved = on_saved
 
-        card = DivCard(self, title=f"Edit Player #{self.player_id}", meta="Supabase Sync", padx=18, pady=16)
-        card.pack(fill=tk.BOTH, expand=True, padx=14, pady=14)
+        card = DivCard(self, title=f"Edit Player #{self.player_id}", meta="Supabase Sync", padx=20, pady=16)
+        card.pack(fill=tk.BOTH, expand=True, padx=16, pady=16)
+        card.body.columnconfigure(1, weight=1)
 
-        ttk.Label(card.body, text="Player Name", style="FieldLabel.TLabel").grid(row=0, column=0, sticky=tk.W, pady=8)
+        ttk.Label(card.body, text="Player Name", style="FieldLabel.TLabel").grid(row=0, column=0, sticky=tk.W, pady=7)
         self.name_var = tk.StringVar(value=current_name)
-        name_entry = ttk.Entry(card.body, textvariable=self.name_var, width=30)
-        name_entry.grid(row=0, column=1, pady=8, padx=(12, 0))
+        name_entry = ttk.Entry(card.body, textvariable=self.name_var)
+        name_entry.grid(row=0, column=1, sticky=tk.EW, pady=7, padx=(16, 0))
         name_entry.focus_set()
 
-        ttk.Label(card.body, text="Role", style="FieldLabel.TLabel").grid(row=1, column=0, sticky=tk.W, pady=8)
+        ttk.Label(card.body, text="Role", style="FieldLabel.TLabel").grid(row=1, column=0, sticky=tk.W, pady=7)
         self.role_var = tk.StringVar(value=current_role if current_role in ROLES else "member")
-        role_combo = ttk.Combobox(card.body, textvariable=self.role_var, values=ROLES, state="readonly", width=27)
-        role_combo.grid(row=1, column=1, pady=8, padx=(12, 0))
+        role_combo = ttk.Combobox(card.body, textvariable=self.role_var, values=ROLES, state="readonly")
+        role_combo.grid(row=1, column=1, sticky=tk.EW, pady=7, padx=(16, 0))
 
-        ttk.Label(card.body, text="Score", style="FieldLabel.TLabel").grid(row=2, column=0, sticky=tk.W, pady=8)
+        ttk.Label(card.body, text="Score", style="FieldLabel.TLabel").grid(row=2, column=0, sticky=tk.W, pady=7)
         self.score_var = tk.StringVar(value=str(current_score))
-        ttk.Entry(card.body, textvariable=self.score_var, width=30).grid(row=2, column=1, pady=8, padx=(12, 0))
+        ttk.Entry(card.body, textvariable=self.score_var).grid(row=2, column=1, sticky=tk.EW, pady=7, padx=(16, 0))
 
-        ttk.Label(card.body, text="Joined Time", style="FieldLabel.TLabel").grid(row=3, column=0, sticky=tk.W, pady=8)
+        ttk.Label(card.body, text="Joined Time", style="FieldLabel.TLabel").grid(row=3, column=0, sticky=tk.W, pady=7)
         self.time_var = tk.StringVar(value=current_joined)
-        ttk.Entry(card.body, textvariable=self.time_var, width=30).grid(row=3, column=1, pady=8, padx=(12, 0))
+        ttk.Entry(card.body, textvariable=self.time_var).grid(row=3, column=1, sticky=tk.EW, pady=7, padx=(16, 0))
+
+        tk.Frame(card.body, bg=BORDER_SUBTLE, height=1).grid(row=4, column=0, columnspan=2, sticky=tk.EW, pady=(14, 12))
 
         btn_row = tk.Frame(card.body, bg=BG_CARD)
-        btn_row.grid(row=4, column=0, columnspan=2, sticky=tk.E, pady=(18, 0))
+        btn_row.grid(row=5, column=0, columnspan=2, sticky=tk.EW)
 
         self.save_btn = ttk.Button(btn_row, text="Save Changes", style="Primary.TButton", command=self._save)
         self.save_btn.pack(side=tk.RIGHT)
@@ -732,6 +736,12 @@ class EditPlayerDialog(tk.Toplevel):
 
         self.bind("<Return>", lambda _e: self._save())
         self.bind("<Escape>", lambda _e: self.destroy())
+
+        self.update_idletasks()
+        parent.update_idletasks()
+        x = parent.winfo_rootx() + max(0, (parent.winfo_width() - self.winfo_width()) // 2)
+        y = parent.winfo_rooty() + max(0, (parent.winfo_height() - self.winfo_height()) // 2)
+        self.geometry(f"+{x}+{y}")
 
     def _save(self):
         is_valid, result = validate_player_input(
@@ -768,7 +778,7 @@ class EditPlayerDialog(tk.Toplevel):
                 )
                 return
 
-            self.winfo_toplevel().after(0, lambda: (self.on_saved(clean_name, clean_role, score_val), self.destroy()))
+            self.winfo_toplevel().after(0, lambda: (self.on_saved(self.player_id, clean_name, clean_role, score_val), self.destroy()))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -1259,7 +1269,7 @@ del "%~f0" >NUL 2>&1
 
         def on_done(rows):
             self.all_rows = rows
-            self._render_rows()
+            self._render_rows(preserve_id=player_id, keep_focus=True)
             self._set_status(f"{player_name}: {current_score} -> {new_score} pts (appended to score_logs).", SUCCESS)
 
         self._run_async("Updating score & log...", db_op, on_done, "Failed to update score.")
@@ -1269,9 +1279,9 @@ del "%~f0" >NUL 2>&1
         if row is None:
             return
 
-        def on_saved(updated_name: str, updated_role: str, updated_score: int):
+        def on_saved(player_id: int, updated_name: str, updated_role: str, updated_score: int):
             self._set_status(f"Updated '{updated_name}' [{updated_role}] ({updated_score} pts).", SUCCESS)
-            self.refresh_player_list()
+            self.refresh_player_list(preserve_id=player_id, keep_focus=True)
 
         EditPlayerDialog(self.root, row, on_saved)
 
@@ -1334,13 +1344,15 @@ del "%~f0" >NUL 2>&1
 
         return min(eligible, key=kick_key)
 
-    def _focus_player_row(self, player_id: int):
+    def _focus_player_row(self, player_id: int, focus_tree: bool = False):
         for item in self.tree.get_children():
             vals = self.tree.item(item, "values")
             if vals and int(vals[1]) == player_id:
                 self.tree.selection_set(item)
                 self.tree.focus(item)
                 self.tree.see(item)
+                if focus_tree:
+                    self.tree.focus_set()
                 break
 
     def handle_croissant_kick(self):
@@ -1409,19 +1421,25 @@ del "%~f0" >NUL 2>&1
 
         self._run_async("Kicking player...", db_op, on_done, "Failed to kick player.")
 
-    def refresh_player_list(self):
+    def refresh_player_list(self, preserve_id: int | None = None, keep_focus: bool = False):
         order_clause = SORT_MODES[self.sort_index][2]
+        selected = self._get_selected_player(silent=True) if preserve_id is None else None
+        target_id = preserve_id if preserve_id is not None else (selected[0] if selected else None)
 
         def db_op():
             return fetch_players(order_clause)
 
         def on_done(rows):
             self.all_rows = rows
-            self._render_rows()
+            self._render_rows(preserve_id=target_id, keep_focus=keep_focus)
 
         self._run_async("Refreshing leaderboard...", db_op, on_done, "Could not load players.")
 
-    def _render_rows(self):
+    def _render_rows(self, preserve_id: int | None = None, keep_focus: bool = False):
+        selected = self._get_selected_player(silent=True) if preserve_id is None else None
+        target_id = preserve_id if preserve_id is not None else (selected[0] if selected else None)
+        top_fraction = self.tree.yview()[0] if self.tree.get_children() else None
+
         now = datetime.now()
         query = self.search_var.get().strip().lower()
         rows = [
@@ -1479,6 +1497,11 @@ del "%~f0" >NUL 2>&1
         self._update_stats(rows, now)
         self.count_label.configure(text=f"Showing {len(rows)} player(s)")
 
+        if target_id is not None:
+            self._focus_player_row(target_id, focus_tree=keep_focus)
+        elif top_fraction is not None:
+            self.tree.yview_moveto(top_fraction)
+
 
 if __name__ == "__main__":
     try:
@@ -1501,3 +1524,6 @@ if __name__ == "__main__":
 
     root.protocol("WM_DELETE_WINDOW", _on_close)
     root.mainloop()
+    
+# don't delete this
+# !pyinstaller --noconfirm --onefile --windowed --name "SquadTracker" --icon "icon.ico" --add-data "icon.ico;." --collect-all psycopg --collect-all psycopg_binary main.py
