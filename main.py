@@ -1,11 +1,8 @@
 import os
 import re
-import subprocess
 import sys
-import tempfile
 import threading
 import tkinter as tk
-import urllib.request
 import webbrowser
 from datetime import datetime
 from tkinter import messagebox, ttk
@@ -21,7 +18,7 @@ password = "goPk0q1TdcHrqIra"
 MAX_SQUAD_SIZE = 24
 SCORE_STEP = 100
 MIN_KICK_TENURE_DAYS = 1.0
-APP_VERSION = "1.4"
+APP_VERSION = "1.5"
 DEFAULT_DOWNLOAD_URL = "https://github.com/Oussecg/Player-Tracker/tree/master/installer_output"
 ROLES = ("owner", "employer", "member")
 EXCLUDED_KICK_ROLES = {"owner", "co-owner", "officer", "admin", "employer"}
@@ -1406,101 +1403,23 @@ class PlayerTrackerApp:
         if notes:
             msg += f" — {notes}"
 
-        status_lbl = tk.Label(
+        tk.Label(
             banner,
             text=msg,
             bg="#1e1b4b",
             fg="#e0e7ff",
             font=("Segoe UI", 9, "bold"),
-        )
-        status_lbl.pack(side=tk.LEFT)
+        ).pack(side=tk.LEFT)
 
         ttk.Button(banner, text="Dismiss", command=banner.destroy).pack(side=tk.RIGHT, padx=(8, 0))
         target_url = (download_url or DEFAULT_DOWNLOAD_URL).strip()
         if target_url:
-            update_btn = ttk.Button(banner, text="Update Now", style="Primary.TButton")
-            update_btn.configure(
-                command=lambda: self._start_self_update(latest_ver, target_url, status_lbl, update_btn)
-            )
-            update_btn.pack(side=tk.RIGHT)
-
-    def _start_self_update(
-        self,
-        latest_ver: str,
-        download_url: str,
-        status_lbl: tk.Label,
-        update_btn: ttk.Button,
-    ):
-        if not getattr(sys, "frozen", False):
-            messagebox.showinfo(
-                "Dev Mode",
-                "Self-replace only runs from a packaged SquadTracker.exe build.",
-            )
-            return
-
-        if "/tree/" in download_url and not download_url.lower().endswith(".exe"):
-            webbrowser.open(download_url)
-            status_lbl.configure(text="Opened GitHub folder in browser (set a direct .exe URL for auto-stream).")
-            return
-
-        update_btn.configure(state=tk.DISABLED, text="Downloading...")
-        current_exe = os.path.abspath(sys.executable)
-        staging_exe = os.path.join(tempfile.gettempdir(), f"SquadTracker_v{latest_ver}.exe")
-        updater_bat = os.path.join(tempfile.gettempdir(), "squadtracker_apply_update.bat")
-        pid = os.getpid()
-
-        def worker():
-            try:
-                req = urllib.request.Request(download_url, headers={"User-Agent": "SquadTracker-Updater"})
-                with urllib.request.urlopen(req, timeout=30) as resp, open(staging_exe, "wb") as out:
-                    total = int(resp.headers.get("Content-Length") or 0)
-                    downloaded = 0
-                    while True:
-                        chunk = resp.read(65536)
-                        if not chunk:
-                            break
-                        out.write(chunk)
-                        downloaded += len(chunk)
-                        if total > 0:
-                            pct = int(downloaded * 100 / total)
-                            self.root.after(0, lambda p=pct: status_lbl.configure(text=f"Downloading v{latest_ver}... {p}%"))
-
-                script = f"""@echo off
-setlocal
-:waitloop
-tasklist /FI "PID eq {pid}" 2>NUL | find "{pid}" >NUL
-if not errorlevel 1 (
-    timeout /t 1 /nobreak >NUL
-    goto waitloop
-)
-copy /Y "{staging_exe}" "{current_exe}" >NUL
-start "" "{current_exe}"
-del "{staging_exe}" >NUL 2>&1
-del "%~f0" >NUL 2>&1
-"""
-                with open(updater_bat, "w", encoding="utf-8") as f:
-                    f.write(script)
-
-                creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(
-                    subprocess, "DETACHED_PROCESS", 0
-                )
-                subprocess.Popen(["cmd.exe", "/c", updater_bat], creationflags=creation_flags, close_fds=True)
-
-                def finish_and_exit():
-                    db.close()
-                    self.root.destroy()
-
-                self.root.after(0, finish_and_exit)
-            except Exception as exc:
-                self.root.after(
-                    0,
-                    lambda: (
-                        update_btn.configure(state=tk.NORMAL, text="Update Now"),
-                        status_lbl.configure(text=f"Update failed: {exc}"),
-                    ),
-                )
-
-        threading.Thread(target=worker, daemon=True).start()
+            ttk.Button(
+                banner,
+                text="Update Now",
+                style="Primary.TButton",
+                command=lambda u=target_url: webbrowser.open(u),
+            ).pack(side=tk.RIGHT)
 
     def _set_busy(self, busy: bool, status_text: str | None = None):
         self._busy = busy
