@@ -1,8 +1,8 @@
 import json
 import os
 import re
-from pathlib import Path
 from datetime import datetime, timezone
+from pathlib import Path
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
@@ -12,6 +12,8 @@ from psycopg.rows import dict_row
 BASE_DIR = Path(__file__).resolve().parent
 
 EXCLUDED_ROLES = {"owner", "co-owner", "officer", "admin", "employer"}
+MAX_KICK_COUNT = 24
+DEFAULT_KICK_COUNT = 1
 
 # Palette for warn-tracker / stats redesign (leaderboard keeps original colors)
 COLOR_DANGER = 0xDC2626       # Crimson red for warn-tracker
@@ -55,6 +57,7 @@ intents.members = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 
 _LAST_LEADERBOARD_MESSAGES: dict[int, list[int]] = {}
+_KICK_COUNT_CACHE: dict[int, int] = {}
 
 
 def get_db_connection():
@@ -75,6 +78,70 @@ def ensure_leaderboard_state_table():
         with conn.cursor() as cur:
             cur.execute(sql)
         conn.commit()
+
+
+def ensure_kick_config_table():
+    sql = """
+    CREATE TABLE IF NOT EXISTS bot_kick_config (
+        scope_id BIGINT PRIMARY KEY,
+        kick_count INTEGER NOT NULL DEFAULT 1 CHECK (kick_count >= 1 AND kick_count <= 24),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    """
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql)
+        conn.commit()
+
+
+def load_kick_count(guild_id: int | None = None) -> int:
+    scope_id = int(guild_id) if guild_id else 0
+    if scope_id in _KICK_COUNT_CACHE:
+        return _KICK_COUNT_CACHE[scope_id]
+
+    scopes = [scope_id] if scope_id == 0 else [scope_id, 0]
+    try:
+        ensure_kick_config_table()
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                for sid in scopes:
+                    cur.execute(
+                        "SELECT kick_count FROM bot_kick_config WHERE scope_id = %s;",
+                        (sid,),
+                    )
+                    row = cur.fetchone()
+                    if row and row.get("kick_count") is not None:
+                        val = max(1, min(MAX_KICK_COUNT, int(row["kick_count"])))
+                        _KICK_COUNT_CACHE[scope_id] = val
+                        return val
+    except Exception as exc:
+        print(f"Kick config read failed: {exc}")
+
+    return DEFAULT_KICK_COUNT
+
+
+def save_kick_count(count: int, guild_id: int | None = None) -> int:
+    val = max(1, min(MAX_KICK_COUNT, int(count)))
+    scope_id = int(guild_id) if guild_id else 0
+    _KICK_COUNT_CACHE[scope_id] = val
+    try:
+        ensure_kick_config_table()
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO bot_kick_config (scope_id, kick_count, updated_at)
+                    VALUES (%s, %s, NOW())
+                    ON CONFLICT (scope_id) DO UPDATE
+                    SET kick_count = EXCLUDED.kick_count,
+                        updated_at = NOW();
+                    """,
+                    (scope_id, val),
+                )
+            conn.commit()
+    except Exception as exc:
+        print(f"Kick config save failed: {exc}")
+    return val
 
 
 def load_saved_leaderboard_messages(channel_id: int) -> list[int]:
@@ -207,15 +274,21 @@ def fetch_roster_with_24h_delta(include_staff: bool = True):
     return enriched
 
 
-def pick_kick_candidate(roster):
+def pick_kick_candidates(roster, count: int = DEFAULT_KICK_COUNT) -> list[dict]:
     eligible = [
         r for r in roster
         if not is_excluded_staff(r["role"]) and r["tenure_days"] >= 1.0
     ]
     if not eligible:
-        return None
+        return []
     eligible.sort(key=lambda r: (r["pace"], r["score"]))
-    return eligible[0]
+    limit = max(1, min(MAX_KICK_COUNT, int(count)))
+    return eligible[:limit]
+
+
+def pick_kick_candidate(roster):
+    candidates = pick_kick_candidates(roster, count=1)
+    return candidates[0] if candidates else None
 
 
 def _normalize_handle(value: str) -> str:
@@ -425,42 +498,71 @@ def build_stats_panel_embed() -> discord.Embed:
     return embed
 
 
-def build_kick_warning_embed(candidate: dict, mention_text: str, triggered_by: str | None = None) -> discord.Embed:
-    embed = discord.Embed(
-        title="🩸 EXECUTION / KICK WARNING",
-        description=(
-            f"🔴 **TARGET:** {mention_text} (`#{candidate['rank']}` • `{candidate['role']}`)\n"
-            f"Play and contribute to clan growth or face **removal from the roster**.\n\n"
-            "```ansi\n"
-            "\u001b[1;31m[ DANGER ] LOWEST ELIGIBLE CONTRIBUTION DETECTED\u001b[0m\n"
-            f"Player      : {candidate['name']} (ID #{candidate['id']})\n"
-            f"Score       : {candidate['score']:,}\n"
-            f"24h Delta   : {candidate['delta_24h']:+}\n"
-            f"Pace / Day  : {candidate['pace']:.1f}/d\n"
-            f"Tenure      : {candidate['tenure_days']:.1f}d\n"
-            "```"
-        ),
-        color=COLOR_DANGER,
-        timestamp=datetime.now(timezone.utc),
-    )
-    embed.set_author(name="WARREN TRUCKER  ·  WARN-TRACKER")
-    embed.add_field(name="Score", value=f"`{candidate['score']:,}`", inline=True)
-    embed.add_field(name="24h Delta", value=f"`{candidate['delta_24h']:+}`", inline=True)
-    embed.add_field(name="Pace / Day", value=f"`{candidate['pace']:.1f}/d`", inline=True)
-    if triggered_by:
-        embed.set_footer(text=f"Manual trigger by {triggered_by}  •  Staff excluded, tenure >= 1d")
+def build_kick_warning_embed(
+    candidates: list[dict],
+    mentions_by_id: dict[int, str],
+    kick_count: int,
+    triggered_by: str | None = None,
+) -> discord.Embed:
+    if len(candidates) == 1:
+        c = candidates[0]
+        mention_text = mentions_by_id.get(c["id"], f"**{c['name']}**")
+        embed = discord.Embed(
+            title="🩸 EXECUTION / KICK WARNING",
+            description=(
+                f"🔴 **TARGET:** {mention_text} (`#{c['rank']}` • `{c['role']}`)\n"
+                f"Play and contribute to clan growth or face **removal from the roster**.\n\n"
+                "```ansi\n"
+                "\u001b[1;31m[ DANGER ] LOWEST ELIGIBLE CONTRIBUTION DETECTED\u001b[0m\n"
+                f"Player      : {c['name']} (ID #{c['id']})\n"
+                f"Score       : {c['score']:,}\n"
+                f"24h Delta   : {c['delta_24h']:+}\n"
+                f"Pace / Day  : {c['pace']:.1f}/d\n"
+                f"Tenure      : {c['tenure_days']:.1f}d\n"
+                "```"
+            ),
+            color=COLOR_DANGER,
+            timestamp=datetime.now(timezone.utc),
+        )
+        embed.set_author(name="WARREN TRUCKER  ·  WARN-TRACKER")
+        embed.add_field(name="Score", value=f"`{c['score']:,}`", inline=True)
+        embed.add_field(name="24h Delta", value=f"`{c['delta_24h']:+}`", inline=True)
+        embed.add_field(name="Pace / Day", value=f"`{c['pace']:.1f}/d`", inline=True)
     else:
-        embed.set_footer(text="Automated 24h sweep  •  Staff excluded, tenure >= 1d")
+        lines = []
+        for idx, c in enumerate(candidates, start=1):
+            mention_text = mentions_by_id.get(c["id"], f"**{c['name']}**")
+            lines.append(
+                f"**{idx}.** {mention_text} (`#{c['id']}` • `{c['role']}`)\n"
+                f"╰ `{c['pace']:.1f}/d`  •  `{c['score']:,}` pts  •  `{c['delta_24h']:+}` 24h  •  `{c['tenure_days']:.1f}d`"
+            )
+        embed = discord.Embed(
+            title=f"🩸 EXECUTION / KICK WARNING  ·  TOP {len(candidates)} AT RISK",
+            description=(
+                f"Kick count is set to **{kick_count}** (`{len(candidates)}` eligible shown).\n"
+                "Contribute to clan growth or face **removal from the roster**.\n\n"
+                + "\n\n".join(lines)
+            ),
+            color=COLOR_DANGER,
+            timestamp=datetime.now(timezone.utc),
+        )
+        embed.set_author(name="WARREN TRUCKER  ·  WARN-TRACKER")
+
+    if triggered_by:
+        embed.set_footer(text=f"Manual trigger by {triggered_by}  •  Kick count: {kick_count}  •  Tenure >= 1d")
+    else:
+        embed.set_footer(text=f"Automated 24h sweep  •  Kick count: {kick_count}  •  Tenure >= 1d")
     return embed
 
 
-def build_no_candidate_embed(total_checked: int) -> discord.Embed:
+def build_no_candidate_embed(total_checked: int, kick_count: int) -> discord.Embed:
     return discord.Embed(
         title="🛑 WARN-TRACKER CLEAR",
         description=(
             f"```text\n"
-            f"CHECKED : {total_checked} eligible members\n"
-            f"RESULT  : NO KICK CANDIDATES (tenure >= 1d, staff excluded)\n"
+            f"CHECKED    : {total_checked} eligible members\n"
+            f"KICK COUNT : {kick_count}\n"
+            f"RESULT     : NO KICK CANDIDATES (tenure >= 1d, staff excluded)\n"
             f"```"
         ),
         color=COLOR_DANGER_DARK,
@@ -508,16 +610,24 @@ async def post_daily_kick_check():
         print("kick-check / warn-tracker channel not found; skipping daily kick warning.")
         return
 
+    guild_id = channel.guild.id if channel.guild else None
+    kick_count = load_kick_count(guild_id)
     roster = fetch_roster_with_24h_delta(include_staff=False)
-    candidate = pick_kick_candidate(roster)
-    if not candidate:
-        await channel.send(embed=build_no_candidate_embed(len(roster)))
+    candidates = pick_kick_candidates(roster, count=kick_count)
+    if not candidates:
+        await channel.send(embed=build_no_candidate_embed(len(roster), kick_count))
         return
 
-    member = find_guild_member_for_player(channel.guild, candidate["name"])
-    mention_text = member.mention if member else f"**{candidate['name']}**"
-    embed = build_kick_warning_embed(candidate, mention_text)
-    await channel.send(content=mention_text, embed=embed)
+    mentions_by_id: dict[int, str] = {}
+    mention_list: list[str] = []
+    for c in candidates:
+        member = find_guild_member_for_player(channel.guild, c["name"])
+        txt = member.mention if member else f"**{c['name']}**"
+        mentions_by_id[c["id"]] = txt
+        mention_list.append(txt)
+
+    embed = build_kick_warning_embed(candidates, mentions_by_id, kick_count)
+    await channel.send(content=" ".join(mention_list), embed=embed)
 
 
 async def post_daily_leaderboard():
@@ -575,6 +685,19 @@ async def on_ready():
         daily_kick_check.start()
     if not daily_leaderboard.is_running():
         daily_leaderboard.start()
+
+
+@bot.tree.command(name="setkickcount", description="Set how many lowest-pace members are warned in kick checks")
+@app_commands.describe(count=f"Number of members to warn (1 to {MAX_KICK_COUNT})")
+@app_commands.default_permissions(kick_members=True)
+async def set_kick_count(interaction: discord.Interaction, count: app_commands.Range[int, 1, MAX_KICK_COUNT]):
+    await interaction.response.defer(ephemeral=True)
+    guild_id = interaction.guild.id if interaction.guild else None
+    saved = save_kick_count(int(count), guild_id=guild_id)
+    await interaction.followup.send(
+        f"Kick warning count set to **{saved}** for future `/kick` and daily warn-tracker sweeps.",
+        ephemeral=True,
+    )
 
 
 @bot.tree.command(name="leaderboard", description="Post the squad leaderboard into the leaderboard channel")
@@ -679,7 +802,7 @@ async def stats(interaction: discord.Interaction, player_name: str):
     await interaction.followup.send(embed=build_stats_embed(match), ephemeral=True)
 
 
-@bot.tree.command(name="kick", description="Warn the least-contributing eligible member in the kick-check channel")
+@bot.tree.command(name="kick", description="Warn the least-contributing eligible member(s) in the kick-check channel")
 @app_commands.default_permissions(kick_members=True)
 async def kick_warning(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True)
@@ -691,26 +814,46 @@ async def kick_warning(interaction: discord.Interaction):
         await interaction.followup.send("Kick-check channel not found.", ephemeral=True)
         return
 
+    guild_id = interaction.guild.id if interaction.guild else None
+    kick_count = load_kick_count(guild_id)
+
     try:
         roster = fetch_roster_with_24h_delta(include_staff=False)
     except Exception as exc:
         await interaction.followup.send(f"DB error: `{exc}`", ephemeral=True)
         return
 
-    candidate = pick_kick_candidate(roster)
-    if not candidate:
+    candidates = pick_kick_candidates(roster, count=kick_count)
+    if not candidates:
         await interaction.followup.send("No eligible kick candidates found right now.", ephemeral=True)
         return
 
-    member = find_guild_member_for_player(interaction.guild, candidate["name"])
-    mention_text = member.mention if member else f"**{candidate['name']}**"
-    embed = build_kick_warning_embed(candidate, mention_text, triggered_by=interaction.user.display_name)
+    mentions_by_id: dict[int, str] = {}
+    mention_list: list[str] = []
+    unmatched: list[str] = []
+    for c in candidates:
+        member = find_guild_member_for_player(interaction.guild, c["name"])
+        if member:
+            txt = member.mention
+        else:
+            txt = f"**{c['name']}**"
+            unmatched.append(c["name"])
+        mentions_by_id[c["id"]] = txt
+        mention_list.append(txt)
+
+    embed = build_kick_warning_embed(
+        candidates,
+        mentions_by_id,
+        kick_count,
+        triggered_by=interaction.user.display_name,
+    )
 
     try:
-        await target_channel.send(content=mention_text, embed=embed)
-        note = "" if member else " (no matching Discord member found to @tag; used DB name)"
+        await target_channel.send(content=" ".join(mention_list), embed=embed)
+        warned_names = ", ".join(f"**{c['name']}**" for c in candidates)
+        note = f" (no Discord match to @tag for: {', '.join(unmatched)})" if unmatched else ""
         await interaction.followup.send(
-            f"Warned **{candidate['name']}** in {target_channel.mention}.{note}",
+            f"Warned {warned_names} in {target_channel.mention}.{note}",
             ephemeral=True,
         )
     except discord.Forbidden:

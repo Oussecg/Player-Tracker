@@ -21,7 +21,7 @@ password = "goPk0q1TdcHrqIra"
 MAX_SQUAD_SIZE = 24
 SCORE_STEP = 100
 MIN_KICK_TENURE_DAYS = 1.0
-APP_VERSION = "1.3"
+APP_VERSION = "1.4"
 DEFAULT_DOWNLOAD_URL = "https://github.com/Oussecg/Player-Tracker/tree/master/installer_output"
 ROLES = ("owner", "employer", "member")
 EXCLUDED_KICK_ROLES = {"owner", "co-owner", "officer", "admin", "employer"}
@@ -375,6 +375,17 @@ def delete_player(player_id: int):
     db.execute(_run)
 
 
+def delete_players(player_ids: list[int]):
+    if not player_ids:
+        return
+
+    def _run(conn):
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM players WHERE id = ANY(%s)", (player_ids,))
+
+    db.execute(_run)
+
+
 def fetch_players(order_clause: str = SORT_MODES[0][2]):
     """Fetch players plus latest logged delta and 24h gain from score_logs."""
     def _run(conn):
@@ -489,6 +500,20 @@ def apply_theme(root: tk.Tk):
         font=f_base,
     )
     style.map("TEntry", bordercolor=[("focus", ACCENT_CYAN)])
+
+    style.configure(
+        "TSpinbox",
+        fieldbackground=BG_INPUT,
+        background=BG_ELEVATED,
+        foreground=FG_PRIMARY,
+        arrowcolor="#fbbf24",
+        bordercolor=BORDER,
+        lightcolor=BORDER,
+        darkcolor=BORDER,
+        padding=(6, 5),
+        font=f_bold,
+    )
+    style.map("TSpinbox", bordercolor=[("focus", "#fbbf24")])
 
     style.configure(
         "TCombobox",
@@ -934,6 +959,110 @@ class EditPlayerDialog(tk.Toplevel):
         threading.Thread(target=worker, daemon=True).start()
 
 
+class CroissantKickDialog(tk.Toplevel):
+    """Dark modal confirmation dialog for batch Croissant kick checks."""
+
+    def __init__(self, parent: tk.Tk, candidates: list, now: datetime):
+        super().__init__(parent)
+        self.confirmed = False
+        self.title("Croissant Kick Check")
+        self.geometry("620x360")
+        self.minsize(540, 300)
+        self.configure(bg=BG_APP)
+        apply_window_icon(self)
+        self.transient(parent)
+        self.grab_set()
+
+        count = len(candidates)
+        card = DivCard(
+            self,
+            title=f"🥐 Croissant Kick Check • Top {count} Lowest Pace",
+            meta="Tenure ≥ 1d • Staff Excluded",
+            padx=18,
+            pady=14,
+        )
+        card.pack(fill=tk.BOTH, expand=True, padx=14, pady=14)
+
+        tk.Label(
+            card.body,
+            text=f"These {count} eligible player(s) have the lowest pts/day pace right now:",
+            bg=BG_CARD,
+            fg=FG_SECONDARY,
+            font=("Segoe UI", 9, "bold"),
+        ).pack(anchor=tk.W, pady=(0, 10))
+
+        table_wrap = tk.Frame(card.body, bg=BG_INPUT, highlightbackground=BORDER, highlightthickness=1)
+        table_wrap.pack(fill=tk.BOTH, expand=True)
+
+        cols = ("slot", "player", "role", "pace", "score", "days", "gain_24h")
+        tree = ttk.Treeview(table_wrap, columns=cols, show="headings", height=min(count + 1, 7))
+        tree.heading("slot", text="#")
+        tree.heading("player", text="Player")
+        tree.heading("role", text="Role")
+        tree.heading("pace", text="Pts/Day")
+        tree.heading("score", text="Score")
+        tree.heading("days", text="Tenure")
+        tree.heading("gain_24h", text="24h Δ")
+
+        tree.column("slot", width=45, anchor=tk.CENTER)
+        tree.column("player", width=170, anchor=tk.W)
+        tree.column("role", width=85, anchor=tk.CENTER)
+        tree.column("pace", width=95, anchor=tk.E)
+        tree.column("score", width=80, anchor=tk.E)
+        tree.column("days", width=65, anchor=tk.E)
+        tree.column("gain_24h", width=70, anchor=tk.E)
+
+        for idx, cand in enumerate(candidates, start=1):
+            cand_id, cand_name, cand_role, cand_score, cand_joined = cand[:5]
+            cand_gain = int(cand[5]) if len(cand) > 5 and cand[5] is not None else 0
+            cand_days, cand_pace = calc_days_and_pace(int(cand_score), str(cand_joined), now)
+            tree.insert(
+                "",
+                tk.END,
+                values=(
+                    idx,
+                    f"{cand_name} (#{cand_id})",
+                    cand_role,
+                    f"{cand_pace:.1f}/d",
+                    cand_score,
+                    f"{cand_days:.1f}d",
+                    f"{cand_gain:+d}",
+                ),
+            )
+        tree.pack(fill=tk.BOTH, expand=True)
+
+        footer = tk.Frame(card.body, bg=BG_CARD)
+        footer.pack(fill=tk.X, pady=(14, 0))
+
+        tk.Label(
+            footer,
+            text="This permanently removes them from Supabase.",
+            bg=BG_CARD,
+            fg="#fda4af",
+            font=("Segoe UI", 9, "bold"),
+        ).pack(side=tk.LEFT)
+
+        ttk.Button(footer, text="Cancel", command=self.destroy).pack(side=tk.RIGHT)
+        ttk.Button(
+            footer,
+            text=f"🥐 Kick {count} Player{'s' if count != 1 else ''}",
+            style="Danger.TButton",
+            command=self._confirm,
+        ).pack(side=tk.RIGHT, padx=(0, 10))
+
+        self.bind("<Escape>", lambda _e: self.destroy())
+
+        self.update_idletasks()
+        parent.update_idletasks()
+        x = parent.winfo_rootx() + max(0, (parent.winfo_width() - self.winfo_width()) // 2)
+        y = parent.winfo_rooty() + max(0, (parent.winfo_height() - self.winfo_height()) // 2)
+        self.geometry(f"+{x}+{y}")
+
+    def _confirm(self):
+        self.confirmed = True
+        self.destroy()
+
+
 class PlayerTrackerApp:
     def __init__(self, root: tk.Tk):
         self.root = root
@@ -1109,13 +1238,36 @@ class PlayerTrackerApp:
         delete_btn = ttk.Button(action_bar, text="Delete", style="Danger.TButton", command=self.handle_delete_player)
         delete_btn.pack(side=tk.LEFT)
 
+        kick_group = tk.Frame(action_bar, bg=BG_CARD)
+        kick_group.pack(side=tk.RIGHT)
+
+        tk.Label(
+            kick_group,
+            text="KICK #",
+            bg=BG_CARD,
+            fg="#fbbf24",
+            font=("Segoe UI", 8, "bold"),
+        ).pack(side=tk.LEFT, padx=(0, 6))
+
+        self.kick_count_var = tk.StringVar(value="1")
+        self.kick_count_var.trace_add("write", lambda *_args: self._render_rows())
+        self.kick_count_spin = ttk.Spinbox(
+            kick_group,
+            from_=1,
+            to=MAX_SQUAD_SIZE,
+            textvariable=self.kick_count_var,
+            width=4,
+            justify=tk.CENTER,
+        )
+        self.kick_count_spin.pack(side=tk.LEFT, padx=(0, 8))
+
         kick_btn = ttk.Button(
-            action_bar,
+            kick_group,
             text="🥐 Croissant (Kick Check)",
             style="Croissant.TButton",
             command=self.handle_croissant_kick,
         )
-        kick_btn.pack(side=tk.RIGHT)
+        kick_btn.pack(side=tk.LEFT)
 
         self._action_buttons = [
             add_btn,
@@ -1128,6 +1280,7 @@ class PlayerTrackerApp:
             stats_btn,
             delete_btn,
             kick_btn,
+            self.kick_count_spin,
         ]
 
         table_div = tk.Frame(
@@ -1202,6 +1355,20 @@ class PlayerTrackerApp:
                     self.root.geometry(self._saved_geometry)
                 except Exception:
                     pass
+
+    def _get_kick_count(self, silent: bool = True) -> int:
+        raw = self.kick_count_var.get().strip()
+        try:
+            val = int(raw)
+        except ValueError:
+            if not silent:
+                messagebox.showwarning("Invalid Kick Count", "Kick count must be a whole number (1 or more).")
+            return 1
+        if val < 1:
+            if not silent:
+                messagebox.showwarning("Invalid Kick Count", "Kick count must be at least 1.")
+            return 1
+        return min(val, MAX_SQUAD_SIZE)
 
     def _check_for_updates_async(self):
         def worker():
@@ -1550,21 +1717,33 @@ del "%~f0" >NUL 2>&1
         return (role or "").strip().lower() in EXCLUDED_KICK_ROLES
 
     @classmethod
-    def _pick_kick_candidate(cls, rows: list, now: datetime, min_days: float = MIN_KICK_TENURE_DAYS):
-        """Exclude owners/officers/staff; require >= 1d tenure; pick lowest (score / days), then score."""
+    def _pick_kick_candidates(
+        cls,
+        rows: list,
+        now: datetime,
+        count: int = 1,
+        min_days: float = MIN_KICK_TENURE_DAYS,
+    ):
+        """Exclude owners/officers/staff; require >= 1d tenure; return lowest N by (pace, score)."""
         eligible = [
             r for r in rows
             if not cls._is_excluded_kick_role(r[2]) and cls._has_min_tenure(r[4], now, min_days)
         ]
         if not eligible:
-            return None
+            return []
 
         def kick_key(r):
             score = int(r[3])
             _, pace = calc_days_and_pace(score, str(r[4]), now)
             return (pace, score)
 
-        return min(eligible, key=kick_key)
+        ranked = sorted(eligible, key=kick_key)
+        return ranked[: max(1, count)]
+
+    @classmethod
+    def _pick_kick_candidate(cls, rows: list, now: datetime, min_days: float = MIN_KICK_TENURE_DAYS):
+        candidates = cls._pick_kick_candidates(rows, now, count=1, min_days=min_days)
+        return candidates[0] if candidates else None
 
     def _focus_player_row(self, player_id: int, focus_tree: bool = False):
         for item in self.tree.get_children():
@@ -1583,65 +1762,41 @@ del "%~f0" >NUL 2>&1
             messagebox.showinfo("Croissant Kick Check", "No players in the list to check.")
             return
 
+        kick_count = self._get_kick_count(silent=False)
         now = datetime.now()
-        kick_candidate = self._pick_kick_candidate(rows_pool, now)
-        if kick_candidate is None:
+        candidates = self._pick_kick_candidates(rows_pool, now, count=kick_count)
+        if not candidates:
             messagebox.showinfo(
                 "Croissant Kick Check",
                 "No eligible kick candidates — owners/officers are excluded, or everyone has < 24h tenure.",
             )
             return
 
-        cand_id, cand_name, cand_role, cand_score, cand_joined = kick_candidate[:5]
-        cand_gain = int(kick_candidate[5]) if len(kick_candidate) > 5 and kick_candidate[5] is not None else 0
-        cand_days, cand_pace = calc_days_and_pace(int(cand_score), str(cand_joined), now)
+        self._focus_player_row(candidates[0][0])
 
-        self._focus_player_row(cand_id)
-
-        selected = self._get_selected_player(silent=True)
-        target_id, target_name, target_role, target_score = cand_id, cand_name, cand_role, cand_score
-
-        if selected is not None and selected[0] != cand_id:
-            sel_id, sel_name, sel_role, sel_score, sel_joined = selected
-            _, sel_pace = calc_days_and_pace(sel_score, sel_joined, now)
-            kick_selected = messagebox.askyesno(
-                "🥐 Croissant Kick Check",
-                f"Lowest Kick Candidate (highlighted in red):\n"
-                f"• {cand_name} (#{cand_id}) [{cand_role}] — {cand_pace:.1f} pts/day (24h Δ: {cand_gain:+d})\n\n"
-                f"You also have '{sel_name}' [{sel_role}] ({sel_pace:.1f} pts/day) selected.\n\n"
-                f"Click YES to kick '{sel_name}' instead, or NO to review kicking '{cand_name}'.",
+        dialog = CroissantKickDialog(self.root, candidates, now)
+        self.root.wait_window(dialog)
+        if not dialog.confirmed:
+            preview = ", ".join(
+                f"{r[1]} ({calc_days_and_pace(int(r[3]), str(r[4]), now)[1]:.1f}/d)"
+                for r in candidates
             )
-            if kick_selected:
-                target_id, target_name, target_role, target_score = sel_id, sel_name, sel_role, sel_score
-            else:
-                confirm_cand = messagebox.askyesno(
-                    "🥐 Confirm Candidate Kick",
-                    f"Kick candidate '{cand_name}' (#{cand_id}) [{cand_role}] ({cand_score} pts, {cand_pace:.1f} pts/day)?",
-                )
-                if not confirm_cand:
-                    self._set_status(f"Kick candidate: {cand_name} ({cand_pace:.1f} pts/day).", WARNING)
-                    return
-        else:
-            summary = (
-                f"Lowest Kick Candidate (Tenure ≥ 1d → Staff/Officers Excluded → Lowest Score/Days):\n"
-                f"• {cand_name} (#{cand_id}) [{cand_role}] — {cand_pace:.1f} pts/day "
-                f"({cand_score} pts / {cand_days:.1f}d | 24h Δ: {cand_gain:+d})\n\n"
-                f"🥐 Kick '{cand_name}' [{cand_role}] from the squad?"
-            )
-            if not messagebox.askyesno("🥐 Croissant Kick Check", summary):
-                self._set_status(f"Kick candidate: {cand_name} ({cand_pace:.1f} pts/day).", WARNING)
-                return
+            self._set_status(f"Kick candidates ({len(candidates)}): {preview}.", WARNING)
+            return
+
+        target_ids = [int(c[0]) for c in candidates]
+        target_names = [str(c[1]) for c in candidates]
 
         def db_op():
-            delete_player(target_id)
+            delete_players(target_ids)
             return fetch_players(SORT_MODES[self.sort_index][2])
 
         def on_done(rows):
             self.all_rows = rows
             self._render_rows()
-            self._set_status(f"🥐 Kicked '{target_name}' [{target_role}] ({target_score} pts) from the squad.", WARNING)
+            self._set_status(f"🥐 Kicked {len(target_names)} player(s): {', '.join(target_names)}.", WARNING)
 
-        self._run_async("Kicking player...", db_op, on_done, "Failed to kick player.")
+        self._run_async(f"Kicking {len(target_ids)} player(s)...", db_op, on_done, "Failed to kick players.")
 
     def refresh_player_list(self, preserve_id: int | None = None, keep_focus: bool = False):
         order_clause = SORT_MODES[self.sort_index][2]
@@ -1702,8 +1857,9 @@ del "%~f0" >NUL 2>&1
 
         self.current_rows = rows
 
-        candidate = self._pick_kick_candidate(rows, now) if len(rows) > 1 else None
-        lowest_id = candidate[0] if candidate is not None else None
+        kick_count = self._get_kick_count(silent=True)
+        candidates = self._pick_kick_candidates(rows, now, count=kick_count) if len(rows) > 1 else []
+        risk_ids = {int(c[0]) for c in candidates}
 
         for idx, row in enumerate(rows, start=1):
             player_id, player_name, player_role, player_score, joined_at = row[:5]
@@ -1711,7 +1867,7 @@ del "%~f0" >NUL 2>&1
             _, pace = calc_days_and_pace(int(player_score), str(joined_at), now)
 
             tags = ["even" if idx % 2 == 0 else "odd"]
-            if player_id == lowest_id:
+            if int(player_id) in risk_ids:
                 tags.append("kick_risk")
             elif player_role == "owner":
                 tags.append("role_owner")
@@ -1735,7 +1891,7 @@ del "%~f0" >NUL 2>&1
             )
 
         self._update_stats(rows, now)
-        self.count_label.configure(text=f"Showing {len(rows)} player(s)")
+        self.count_label.configure(text=f"Showing {len(rows)} player(s)  •  Kick check: {len(risk_ids)}")
 
         if target_id is not None:
             self._focus_player_row(target_id, focus_tree=keep_focus)
@@ -1764,6 +1920,6 @@ if __name__ == "__main__":
 
     root.protocol("WM_DELETE_WINDOW", _on_close)
     root.mainloop()
-    
+
 # don't delete this
 # !pyinstaller --noconfirm --onefile --windowed --name "SquadTracker" --icon "icon.ico" --add-data "icon.ico;." --collect-all psycopg --collect-all psycopg_binary main.py
